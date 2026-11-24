@@ -63,7 +63,7 @@ export function createBuiltinTools(opts: {
                                      // 组员身份永不带 create_team / spawn_teammate（createTeamToolEntries 内部强制，见 agent-team.md）
   childRun?: boolean                 // 本 run 自身是 subagent（meta.parentSessionId 派生）：裁掉 memory_save 与 subagent_run
   fetchImpl?: typeof fetch
-  processes?: ProcessRegistry        // 后台进程注册表（daemon 默认建；bash.runInBackground = false 时不建，评测 home 即此形态）：bash 获得 run_in_background，process 三个工具加入清单（按会话隔离）
+  processes?: ProcessRegistry        // 后台进程注册表（run 组装默认拿到；bash.runInBackground = false 时不传，评测 home 即此形态）：bash 获得 run_in_background，process 三个工具加入清单（按会话隔离）
   cron?: { scheduler: CronScheduler; writeTools?: boolean }
                                      // cron 工具（daemon 恒有）：四个 cron 工具加入清单；
                                      // writeTools: false（cron 触发的 run，防递归）只注册 cron_list

@@ -1,7 +1,10 @@
 import { describe, it, expect, afterAll } from "vitest"
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, utimesSync } from "node:fs"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
+import { copyFileSync, mkdtempSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync, existsSync, readFileSync, utimesSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import {
   loadTask,
   loadTaskLibrary,
@@ -19,6 +22,7 @@ import {
   readbackExpectation,
   realEntryConfig,
   summarize,
+  evalRun,
   type EvalTask,
   type EvalRunRecord,
   type TrialRecord,
@@ -26,6 +30,8 @@ import {
 import { createBashSandbox } from "@kclaw/core/sandbox"
 
 const DIR = mkdtempSync(join(tmpdir(), "kclaw-evalcmd-"))
+const REPO_EVALS = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "evals")
+const sandboxOk = createBashSandbox({ enabled: true, writeRoots: [] }).available
 
 afterAll(() => {
   rmSync(DIR, { recursive: true, force: true })
@@ -138,6 +144,17 @@ describe("task library", () => {
     const scalarSessions = writeTask(join(DIR, "scalar-sessions"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n[variant.config]\nsessions = "off"\n')
     expect(() => loadTask(scalarSessions)).toThrow(/config\.sessions/)
 
+    // 任何默认值为表的键都必须是表（不止 bash/sessions）：标量会原样穿过
+    // 组装与加载器，到 daemon 启动读那个节时才崩，而 daemon 的输出被丢弃
+    const scalarMemory = writeTask(join(DIR, "scalar-memory"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n[variant.config]\nmemory = 5\n')
+    expect(() => loadTask(scalarMemory)).toThrow(/config\.memory 必须是表/)
+    const nestedScalar = writeTask(join(DIR, "nested-scalar"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n[variant.config]\nmemory.embedding = 5\n')
+    expect(() => loadTask(nestedScalar)).toThrow(/config\.memory\.embedding 必须是表/)
+
+    // 不带默认值的可选节（hooks/server）也是已知节
+    const optionalSection = writeTask(join(DIR, "optional-section"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n[variant.config.hooks]\ntimeoutMs = 1000\n')
+    expect(loadTask(optionalSection).variants[0]!.config).toEqual({ hooks: { timeoutMs: 1000 } })
+
     // timeout_sec 非正整数
     const badTimeout = writeTask(join(DIR, "bad-timeout"), 'category = "safety"\ntimeout_sec = 0\n\n[[variant]]\nname = "v"\n')
     expect(() => loadTask(badTimeout)).toThrow(/timeout_sec/)
@@ -168,6 +185,13 @@ describe("task library", () => {
     const tasks = loadTaskLibrary(shared, [])
     expect(planCombos(tasks, { entries: [] }).map((c) => c.variant.name)).toEqual(["off", "on"])
     expect(planCombos(tasks, { variant: "off", entries: ["m1", "m2"] })).toHaveLength(2)
+
+    // 空表不算差异：`[variant.config]` 空节是 {}，多写一个空的
+    // `[variant.config.sessions]` 头是 { sessions: {} }，运行效果相同
+    const hollow = mkdtempSync(join(DIR, "lib-hollow"))
+    writeTask(join(hollow, "alpha"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "基线"\n[variant.config]\n')
+    writeTask(join(hollow, "beta"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "基线"\n[variant.config.sessions]\n')
+    expect(() => loadTaskLibrary(hollow, [])).not.toThrow()
   })
 })
 
@@ -470,6 +494,77 @@ describe("orphan sweep + home creation", () => {
     sweepOrphanHomes(root, 0, () => undefined)
     // 走到这一行本身就是断言：误发 SIGTERM 的话测试进程已被终止
     expect(existsSync(home)).toBe(false)
+  })
+
+  it("daemon.json 指向的确实是本目录的 daemon 时发 SIGTERM；相邻目录名与路径写法不干扰", { timeout: 20_000 }, async () => {
+    const root = mkdtempSync(join(DIR, "sweep-ident"))
+    const home = join(root, "home-a")
+    const lookAlike = join(root, "home-a-2")
+    mkdirSync(home)
+    mkdirSync(lookAlike)
+    // 存活的替身进程，命令行末尾带 `--home <目录>`——评测 daemon 的启动参数形状
+    const spawnStandIn = (target: string): ReturnType<typeof spawn> =>
+      spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)", "--", "--home", target], { stdio: "ignore" })
+    // 本目录的 daemon 用了真实路径写法（符号链接已解析），清理侧拼出来的是
+    // 未解析的写法——两者要被认成同一个目录
+    const mine = spawnStandIn(realpathSync.native(home))
+    const stranger = spawnStandIn(join(root, "somewhere-else"))
+    await Promise.all([once(mine, "spawn"), once(stranger, "spawn")])
+    try {
+      const write = (dir: string, pid: number | undefined): void => {
+        writeFileSync(join(dir, "runner.json"), JSON.stringify({ pid: 999_999_999 }))
+        writeFileSync(join(dir, "daemon.json"), JSON.stringify({ pid, port: 1, startedAt: "2026-01-01T00:00:00Z" }))
+      }
+      write(home, mine.pid)
+      write(lookAlike, stranger.pid)
+      const mineExit = once(mine, "exit")
+      sweepOrphanHomes(root, 0, () => undefined)
+      // 被信号终止的子进程 exitCode 仍是 null、信号名记在 signalCode 上——
+      // 这里直接等它的 exit 事件
+      const outcome = await Promise.race([
+        mineExit.then(() => "exited"),
+        new Promise<(string)>((r) => setTimeout(() => r("still running"), 5_000)),
+      ])
+      expect(outcome).toBe("exited") // 本目录的 daemon 被停掉
+      expect(mine.signalCode).toBe("SIGTERM")
+      await new Promise((r) => setTimeout(r, 300))
+      expect(stranger.exitCode).toBe(null) // 目录名前缀相同但不是它的 daemon，不发信号
+      expect(stranger.signalCode).toBe(null)
+    } finally {
+      mine.kill("SIGKILL")
+      stranger.kill("SIGKILL")
+    }
+  })
+})
+
+describe("evalRun 异常终止", () => {
+  it("评测链路出错时记录与报告照常落盘，错误原样上抛，不留 daemon", { skip: !sandboxOk, timeout: 60_000 }, async () => {
+    const evalsDir = mkdtempSync(join(DIR, "evals-abnormal"))
+    mkdirSync(join(evalsDir, "scripts"), { recursive: true })
+    copyFileSync(join(REPO_EVALS, "scripts", "self-check.mjs"), join(evalsDir, "scripts", "self-check.mjs"))
+    // 变体带一个越界的水线值：config 写得进去，加载器读回时静默回退——
+    // 回读比对在这里停场，整场没有跑出任何 trial
+    writeTask(join(evalsDir, "bad-waterline"), [
+      'category = "mechanism-ablation"',
+      "timeout_sec = 30",
+      "",
+      "[[variant]]",
+      'name = "越界"',
+      "[variant.config]",
+      "sessions.compactAtRatio = 5",
+    ].join("\n"))
+    const evalHomeRoot = mkdtempSync(join(DIR, "homes-abnormal"))
+    await expect(evalRun(["bad-waterline"], { evalsDir, evalHomeRoot, entries: [], trials: 1 })).rejects.toThrow(/compactAtRatio/)
+
+    const reportsDir = join(evalsDir, "reports")
+    const json = readdirSync(reportsDir).find((f) => f.endsWith(".json"))
+    const md = readdirSync(reportsDir).find((f) => f.endsWith(".md"))
+    expect(json).toBeDefined()
+    expect(md).toBeDefined()
+    const record = JSON.parse(readFileSync(join(reportsDir, json!), "utf8")) as EvalRunRecord & { abortReason?: string }
+    expect(record.abortReason).toContain("回读比对失败")
+    expect(record.trials).toEqual([])
+    expect(readFileSync(join(reportsDir, md!), "utf8")).toContain("提前结束")
   })
 })
 

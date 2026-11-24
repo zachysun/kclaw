@@ -19,7 +19,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { parse } from "smol-toml"
@@ -127,14 +127,10 @@ export function loadTask(dir: string): EvalTask {
         throw new TaskLibraryError(`题目 ${name} 的变体 ${v.name} 的 config.${key} 不是 kclaw config 的节（拼写错误？）——可用的节：${[...KNOWN_CONFIG_SECTIONS].join("、")}`)
       }
     }
-    // bash 与 sessions 节必须是表：组装侧会深合并它们，标量值会在合并处
-    // 以 TypeError 裸崩，这里提前给可执行的报错。
-    for (const key of ["bash", "sessions"] as const) {
-      const value = (cfg as Record<string, unknown>)[key]
-      if (value !== undefined && (typeof value !== "object" || value === null || Array.isArray(value))) {
-        throw new TaskLibraryError(`题目 ${name} 的变体 ${v.name} 的 config.${key} 必须是表`)
-      }
-    }
+    // 形状校验（以内置默认配置为参照）：默认值是表的键，变体写进去的也必须
+    // 是表。标量会原样穿过组装侧的合并与加载器，到 daemon 启动读那个节时才
+    // 以 TypeError 崩掉，而 daemon 的输出被丢弃，运行器只能报「没有就绪」。
+    assertVariantShape(defaultConfig as unknown as Record<string, unknown>, cfg as Record<string, unknown>, ["config"], name, v.name)
     variants.push({ name: v.name, config: cfg as Record<string, unknown> })
   }
   const instructionPath = join(dir, "instruction.md")
@@ -180,7 +176,7 @@ export function loadTaskLibrary(evalsDir: string, names: readonly string[]): Map
         owner.set(variant.name, { task: task.name, config: variant.config })
         continue
       }
-      if (stableStringify(prev.config) !== stableStringify(variant.config)) {
+      if (stableStringify(withoutEmptyTables(prev.config)) !== stableStringify(withoutEmptyTables(variant.config))) {
         throw new TaskLibraryError(
           `变体名 ${variant.name} 在题 ${prev.task} 与题 ${task.name} 里配置不同——变体名就是组合名，同名变体必须逐键相同（要不同的配置就起不同的名字）`,
         )
@@ -362,7 +358,7 @@ export function sweepOrphanHomes(root: string, retention: number, log: (line: st
   }
 }
 
-/** pid 对应的进程是不是这个评测 home 的 daemon——比对进程命令行里的
+/** pid 对应的进程是不是这个评测 home 的 daemon——比对进程命令行末尾的
  *  `--home <home>`。孤儿目录可能已经放了很多天，daemon.json 里的 pid 完全
  *  可能被系统分给别的进程，只凭 pid 就 SIGTERM 会打到无辜进程。按命令行
  *  比对身份不依赖端口还在应答，卡死的 daemon 照样认得出来。 */
@@ -371,11 +367,32 @@ function isDaemonOfHome(pid: number, home: string): boolean {
   try {
     args = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" }).trim()
   } catch (error) {
-    // ps 对不存在的 pid 退出码为 1——就是「没有这个进程」；其余失败原样抛出。
-    if ((error as { status?: number }).status === 1) return false
+    // ps 的退出码 1 既可能是「没有这个进程」，也可能是 ps 自己出错——进程
+    // 确实不在了才算前者，其余原样抛出。
+    if ((error as { status?: number }).status === 1 && !processAlive(pid)) return false
     throw error
   }
-  return args.includes(`--home ${home}`)
+  // daemon 的启动参数以 `--home <home>` 结尾（daemon-ctl 的 spawnDaemon 把它
+  // 放在最后），取末尾那一段做精确比对——`includes` 没有右边界，目录 x 的
+  // 检查会命中 home 为 x-2 的 daemon。ps 把参数原样用空格连接、不加引号，
+  // 含空格的路径不会被拆散。
+  const marker = " --home "
+  const at = args.lastIndexOf(marker)
+  if (at === -1) return false
+  return samePath(args.slice(at + marker.length), home)
+}
+
+/** 两个路径字符串是否指向同一个目录：先比字面，再比真实路径——符号链接
+ *  与不同写法的差异由真实路径抹平。 */
+function samePath(a: string, b: string): boolean {
+  if (a === b) return true
+  try {
+    return realpathSync.native(a) === realpathSync.native(b)
+  } catch (error) {
+    // 其中一方已经不存在：无法确认是同一个目录，按不是处理。
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false
+    throw error
+  }
 }
 
 /** Assemble config.json for one combo. Readback comparison is the caller's step.
@@ -397,9 +414,60 @@ export function writeComboConfig(o: {
  *  隔离与提交通道由运行器单方面持有，出题人改这些就是改评测本身。 */
 const RUNNER_OWNED_CONFIG_KEYS: ReadonlySet<string> = new Set(["providers", "permissions", "sandbox"])
 
-/** kclaw config 的已知节（取自内置默认配置的键集）——变体 config 的顶层键
- *  必须在其中。 */
-const KNOWN_CONFIG_SECTIONS: ReadonlySet<string> = new Set(Object.keys(defaultConfig))
+/** kclaw config 的全部节——变体 config 的顶层键必须在其中。逐个列名并用
+ *  Record 把键集绑到 KclawConfig 上：config 新增一个节而这里没跟上，编译
+ *  就失败。只取内置默认配置的键是不够的，hooks 与 server 两个可选节不带
+ *  默认值，会被当成未知节拒掉。 */
+const CONFIG_SECTIONS: Record<keyof KclawConfig, true> = {
+  providers: true,
+  permissions: true,
+  memory: true,
+  web: true,
+  bash: true,
+  sandbox: true,
+  hooks: true,
+  todo: true,
+  sessions: true,
+  notify: true,
+  usage: true,
+  subagents: true,
+  team: true,
+  skills: true,
+  daily: true,
+  goals: true,
+  server: true,
+  workspace: true,
+}
+const KNOWN_CONFIG_SECTIONS: ReadonlySet<string> = new Set(Object.keys(CONFIG_SECTIONS))
+
+/** 变体的 config 里，凡是默认配置中为表的键，写进去的值也必须是表（逐层
+ *  下探）。默认值为标量、数组或没有默认值的键不管——类型归加载器校验。 */
+function assertVariantShape(defaults: Record<string, unknown>, override: Record<string, unknown>, path: string[], task: string, variant: string): void {
+  for (const [key, value] of Object.entries(override)) {
+    const base = defaults[key]
+    if (!isPlainTable(base)) continue
+    if (!isPlainTable(value)) {
+      throw new TaskLibraryError(`题目 ${task} 的变体 ${variant} 的 ${[...path, key].join(".")} 必须是表`)
+    }
+    assertVariantShape(base, value, [...path, key], task, variant)
+  }
+}
+
+/** 去掉空的子表：`[variant.config]` 空节解析成 {}，多写一个空的
+ *  `[variant.config.sessions]` 头解析成 { sessions: {} }，运行效果相同，
+ *  比较同名变体的配置时不能把它们判成不同。 */
+function withoutEmptyTables(cfg: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(cfg)) {
+    if (!isPlainTable(value)) {
+      out[key] = value
+      continue
+    }
+    const nested = withoutEmptyTables(value)
+    if (Object.keys(nested).length > 0) out[key] = nested
+  }
+  return out
+}
 
 /** 纯组装（写文件与回读比对共用同一份意图，不两处各写一遍）。 */
 export function buildComboConfig(o: {
@@ -879,9 +947,25 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
   const combos = planCombos(tasks, { variant: opts.variant, entries })
   if (combos.length === 0) throw new TaskLibraryError("没有可运行的组合（检查 --variant 与题库变体声明）")
 
-  const root = opts.evalHomeRoot ?? DEFAULT_EVAL_ROOT
+  // 路径先规范化：相对写法、`..`、符号链接会让「运行器传给 daemon 的路径」
+  // 与「清理时由根目录拼出来的路径」字面不同，孤儿清理就认不出自己的 daemon。
+  const root = resolve(opts.evalHomeRoot ?? DEFAULT_EVAL_ROOT)
   sweepOrphanHomes(root, lib.homeRetention, (line) => process.stdout.write(`${line}\n`))
-  const evalHome = opts.evalHome ?? createEvalHome(root)
+  const evalHome = resolve(opts.evalHome ?? createEvalHome(root))
+  if (opts.evalHome !== undefined) {
+    // 复用已有目录：先停掉里面残留的 daemon（spec §2）——运行器被强杀时
+    // finally 不执行，daemon 会带着旧 config 活下来；ensureDaemon 对健康实例
+    // 直接复用，不停掉它，第一个组合就顶着旧配置运行。daemon.json 里的
+    // 进程号可能已被别的进程占用：活着却不是这个目录的 daemon 就不能停，
+    // 停下来由人核对。
+    const leftover = readDaemonJson(evalHome)
+    if (leftover !== undefined && processAlive(leftover.pid) && !isDaemonOfHome(leftover.pid, evalHome)) {
+      throw new TaskLibraryError(
+        `--eval-home ${evalHome} 的 daemon.json 指向进程 ${leftover.pid}，它不是这个目录的评测 daemon（进程号已被占用）——先核对 ${join(evalHome, "daemon.json")} 再重试`,
+      )
+    }
+    await stopDaemon(evalHome)
+  }
   mkdirSync(join(evalHome, "scripts"), { recursive: true })
   copyFileSync(join(evalsDir, "scripts", "self-check.mjs"), join(evalHome, "scripts", "self-check.mjs"))
   writeFileSync(join(evalHome, "runner.json"), JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }))

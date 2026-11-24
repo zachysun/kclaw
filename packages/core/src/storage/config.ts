@@ -132,11 +132,13 @@ export interface KclawConfig {
     maxOutputBytes: number
     /**
      * 后台进程面（bash 的 run_in_background 与 process_* 三件套）的总开关。
-     * false 时 daemon 不创建进程注册表：process_* 三件套按注册表存在与否装
-     * 配、直接不进工具清单；bash 工具仍在，但后台分支由执行器守卫拒绝
-     * （tools/bash.ts 的注册表检查先于任何进程创建）。评测 run 用它把后台
-     * 进程从源头去掉（spec §5 step 3：超时取消与停 daemon 时不存在逃过
-     * 清理的遗留进程）。默认 true。
+     * false 时 daemon 不把进程注册表交给 run 组装：process_* 三件套按注册表
+     * 存在与否装配、直接不进工具清单；bash 工具仍在，但后台分支由执行器守卫
+     * 拒绝（tools/bash.ts 的注册表检查先于任何进程创建）。开关之前开着时留下
+     * 的后台进程与未投递的完成通知不受影响——daemon 仍会为它们建注册表，只
+     * 做收编与投递，工具面照样不装配。评测 run 用它把后台进程从源头去掉
+     * （spec §5 step 3：超时取消与停 daemon 时不存在逃过清理的遗留进程；
+     * 评测目录每场新建、没有这类记录）。默认 true。
      */
     runInBackground?: boolean
   }

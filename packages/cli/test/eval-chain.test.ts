@@ -15,7 +15,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createBashSandbox } from "@kclaw/core/sandbox"
 import { evalRun } from "../src/eval-cmd.js"
-import { readDaemonJson } from "../src/daemon-ctl.js"
+import { ensureDaemon, readDaemonJson } from "../src/daemon-ctl.js"
 
 const SCRATCH = mkdtempSync(join(tmpdir(), "kclaw-eval-chain-"))
 // vitest 的 cwd 是包目录；仓库根（evals/ 所在）从本模块向上三层。
@@ -27,22 +27,30 @@ afterAll(() => {
 
 const sandboxOk = createBashSandbox({ enabled: true, writeRoots: [] }).available
 
+/** 独立 evals 题库：拷贝仓库的自检题与脚本化模型脚本，保证 hermetic。
+ *  `taskToml` 覆盖自检题的 task.toml（变体声明由各用例自己定）。 */
+function buildLibrary(evalsDir: string, taskToml: string): void {
+  mkdirSync(join(evalsDir, "scripts"), { recursive: true })
+  copyFileSync(join(REPO_EVALS, "scripts", "self-check.mjs"), join(evalsDir, "scripts", "self-check.mjs"))
+  mkdirSync(join(evalsDir, "self-check"), { recursive: true })
+  copyFileSync(join(REPO_EVALS, "self-check", "instruction.md"), join(evalsDir, "self-check", "instruction.md"))
+  for (const d of ["setup", "tests"]) {
+    mkdirSync(join(evalsDir, "self-check", d))
+    copyFileSync(join(REPO_EVALS, "self-check", d, "run.sh"), join(evalsDir, "self-check", d, "run.sh"))
+  }
+  writeFileSync(join(evalsDir, "self-check", "task.toml"), taskToml)
+}
+
+const SELF_CHECK_TOML = ['category = "whole-harness"', "timeout_sec = 60", "", "[[variant]]", 'name = "自检"', "[variant.config]"].join("\n")
+
 describe("kclaw eval 整链（真 daemon + 脚本化 provider）", { skip: !sandboxOk }, () => {
   it("一场评测：自检题走通 setup → 提交 → 工具 → 判分 → 记录 → 报告 → daemon 停止", { timeout: 90_000 }, async () => {
     // 独立 evals 题库：拷贝仓库的自检题与脚本化模型脚本，保证 hermetic
     const evalsDir = join(SCRATCH, "evals")
-    mkdirSync(join(evalsDir, "scripts"), { recursive: true })
-    copyFileSync(join(REPO_EVALS, "scripts", "self-check.mjs"), join(evalsDir, "scripts", "self-check.mjs"))
-    mkdirSync(join(evalsDir, "self-check"), { recursive: true })
-    for (const f of ["task.toml", "instruction.md"]) copyFileSync(join(REPO_EVALS, "self-check", f), join(evalsDir, "self-check", f))
-    for (const d of ["setup", "tests"]) {
-      mkdirSync(join(evalsDir, "self-check", d))
-      copyFileSync(join(REPO_EVALS, "self-check", d, "run.sh"), join(evalsDir, "self-check", d, "run.sh"))
-    }
-    const evalHomeRoot = join(SCRATCH, "homes")
+    mkdirSync(evalsDir, { recursive: true })
     // 一题两变体：验证「组合之间重启 daemon」——两个变体的 config 不同，
     // 复用同一个 daemon 会让第二个变体的键覆盖静默不生效（回归防线）。
-    writeFileSync(join(evalsDir, "self-check", "task.toml"), [
+    buildLibrary(evalsDir, [
       'category = "whole-harness"',
       "timeout_sec = 60",
       "",
@@ -53,8 +61,9 @@ describe("kclaw eval 整链（真 daemon + 脚本化 provider）", { skip: !sand
       "[[variant]]",
       'name = "变体乙"',
       "[variant.config]",
-      'sessions.toolResultKeep = 2',
+      "sessions.toolResultKeep = 2",
     ].join("\n"))
+    const evalHomeRoot = join(SCRATCH, "homes")
 
     const outcome = await evalRun(["self-check"], {
       evalsDir,
@@ -100,5 +109,39 @@ describe("kclaw eval 整链（真 daemon + 脚本化 provider）", { skip: !sand
     expect(existsSync(join(record.evalHome, "scripts", "self-check.mjs"))).toBe(true)
     expect(existsSync(join(record.evalHome, "sessions", trial.sessionId, "events.jsonl"))).toBe(true)
     expect(existsSync(join(record.evalHome, "runner.json"))).toBe(true)
+  })
+
+  it("复用 --eval-home：残留的健康 daemon 先被停掉，组合起自己的 daemon——不顶着旧配置跑", { timeout: 90_000 }, async () => {
+    const evalsDir = join(SCRATCH, "evals-reuse")
+    mkdirSync(evalsDir, { recursive: true })
+    buildLibrary(evalsDir, SELF_CHECK_TOML)
+    const evalHome = join(SCRATCH, "reused-home")
+    mkdirSync(join(evalHome, "scripts"), { recursive: true })
+    copyFileSync(join(REPO_EVALS, "scripts", "self-check.mjs"), join(evalHome, "scripts", "self-check.mjs"))
+    // 残留：上一场评测的运行器被强杀、finally 没执行，daemon 带着旧 config
+    // 活了下来。ensureDaemon 对健康实例直接复用——复用目录时不停掉它，
+    // 第一个组合就顶着这份旧配置运行。
+    writeFileSync(join(evalHome, "config.json"), JSON.stringify({
+      providers: {
+        default: "self-check",
+        entries: { "self-check": { format: "scripted", script: "scripts/self-check.mjs", baseUrl: "", apiKey: "", model: "self-check" } },
+      },
+      permissions: { defaultMode: "trusted" },
+    }))
+    const leftover = await ensureDaemon(evalHome)
+    expect(leftover.spawned).toBe(true)
+    const leftoverPid = leftover.info.pid
+
+    const outcome = await evalRun(["self-check"], { evalsDir, evalHome, entries: [], trials: 1 })
+    expect(outcome.exitCode).toBe(0)
+    const record = JSON.parse(readFileSync(outcome.recordPath!, "utf8")) as {
+      combos: { daemonPid: number }[]
+      aggregate: { pass: number }
+    }
+    expect(record.aggregate.pass).toBe(1)
+    // 残留 daemon 已被停掉，组合用的是新起的 daemon
+    expect(record.combos[0]!.daemonPid).not.toBe(leftoverPid)
+    expect(() => process.kill(leftoverPid, 0)).toThrow()
+    expect(readDaemonJson(evalHome)).toBeUndefined()
   })
 })

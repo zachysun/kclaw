@@ -18,7 +18,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadConfig, resolvePaths } from "@kclaw/core"
-import type { KclawConfig, LlmClient, LlmStreamEvent } from "@kclaw/core"
+import type { KclawConfig, LlmClient, LlmRequest, LlmStreamEvent } from "@kclaw/core"
 import { DEFAULT_STOP_TIMEOUT_MS, defaultLlmFactory, launchDaemon, withStopTimeout } from "../src/daemon.js"
 import type { Daemon } from "../src/daemon.js"
 
@@ -217,6 +217,50 @@ describe("launchDaemon", () => {
 
     // stop() deletes daemon.json but NEVER the token file
     expect(existsSync(join(home, "token"))).toBe(true)
+  })
+
+  it("bash.runInBackground=false：process_* 不进工具清单、bash 仍在；留有 journal 时注册表照建，旧进程的完成通知照常投递", async () => {
+    const home = makeHome()
+    const config = makeConfig(home)
+    config.bash.runInBackground = false
+    const toolNames: string[][] = []
+    const daemon = await launchDaemon({
+      home,
+      config,
+      llmFactory: () => ({
+        async *stream(req: LlmRequest) {
+          toolNames.push((req.tools ?? []).map((t) => t.name))
+          yield { type: "message_done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }
+        },
+      }),
+    })
+    daemons.push(daemon)
+    const session = (await api(daemon, "POST", "/sessions", {})) as { id: string }
+    await sendAndWaitTerminal(daemon, session.id, "hi")
+    const names = toolNames.flat()
+    expect(names).toContain("bash")
+    for (const tool of ["process_list", "process_output", "process_kill"]) expect(names).not.toContain(tool)
+    await daemon.stop()
+
+    // 一条没投递出去的完成通知（进程早已退出）：开关关着也要在下次启动时补发
+    const notice = {
+      processId: "proc_adopt_test",
+      sessionId: session.id,
+      pid: 999_999_999,
+      command: "echo done",
+      exitCode: 0,
+      killed: false,
+      spillPath: "",
+      startedAt: new Date().toISOString(),
+    }
+    writeFileSync(join(home, "process-notices.jsonl"), `${JSON.stringify(notice)}\n`)
+    const second = await launchMock(home, config)
+    const eventsPath = join(home, "sessions", session.id, "events.jsonl")
+    const delivered = (): boolean => existsSync(eventsPath) && readFileSync(eventsPath, "utf8").includes("后台命令已结束")
+    const deadline = Date.now() + 10_000
+    while (Date.now() < deadline && !delivered()) await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(delivered()).toBe(true)
+    await second.stop()
   })
 
   it("assembles the memory system at startup", async () => {

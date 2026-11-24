@@ -192,6 +192,12 @@ function pidAlive(pid: number): boolean {
   }
 }
 
+/** 后台进程 journal 里有没有待处理的行——文件不存在或只剩空白都算没有。 */
+function journalHasEntries(noticesPath: string): boolean {
+  if (!existsSync(noticesPath)) return false
+  return readFileSync(noticesPath, "utf8").split("\n").some((line) => line.trim() !== "")
+}
+
 /**
  * Undo a claim this process still owns (the placeholder pidfile carries our
  * pid): used when the listen after the claim fails, so the next launch sees
@@ -494,11 +500,18 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
   // get the notice run queued next, idle ones are woken. A session that has
   // since been deleted simply drops the notice. Boot adoption probes
   // journaled groups: live ones re-join the registry, dead ones deliver.
-  // bash.runInBackground = false skips the registry entirely: the process_*
+  //
+  // bash.runInBackground = false turns off the TOOL FACE only: the process_*
   // trio is keyed on the registry's presence and never joins the tool list,
   // and bash's background branch is rejected by an executor guard that runs
   // before any process is spawned — eval homes never leave stray processes.
-  const processRegistry = config.bash.runInBackground === false
+  // A home that ran with background mode before may still have live detached
+  // processes and undelivered completion notices in its journal; there the
+  // registry is still created, purely to adopt them and deliver their
+  // notices (RunManager never receives it). Eval homes are fresh per yard
+  // with no journal, so for them the registry is never created at all.
+  const backgroundOff = config.bash.runInBackground === false
+  const processRegistry = backgroundOff && !journalHasEntries(paths.processNotices)
     ? undefined
     : new ProcessRegistry({
         noticesPath: paths.processNotices,
@@ -507,16 +520,6 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
             makeEvent("process.started", { processId: entry.id, sessionId: entry.sessionId, command: entry.command }),
           ),
       })
-  if (processRegistry === undefined && existsSync(paths.processNotices)) {
-    // 此前以后台模式跑过的 home：journal 可能留有仍在运行的 detached 进程
-    // 与未投递通知——注册表缺席后它们脱离管理面（无 process_* 工具可查可
-    // 杀）。评测 home 每场新建不触达这里；日常 home 手工关闭此开关时警告
-    // 一行，不静默遗弃。
-    const journal = readFileSync(paths.processNotices, "utf8").trim()
-    if (journal !== "") {
-      console.error("kclaw: bash.runInBackground=false，但后台进程 journal 非空——此前的后台进程已脱离管理面，未投递通知滞留 journal")
-    }
-  }
   processRegistry?.onNotice((notice) => {
     if (notice.exitCode !== null && notice.exitCode > 0) {
       bus.emit(
@@ -558,7 +561,9 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
     skillsEvolution,
     resolveExtractLlm,
     historySearch,
-    processes: processRegistry,
+    // 工具面按开关装配：关着时 RunManager 拿不到注册表（哪怕它为了收编
+    // 旧进程而存在），process_* 三件套与 bash 后台分支都不出现。
+    processes: backgroundOff ? undefined : processRegistry,
     cronScheduler: crons,
     goalHost,
     subagents: {
