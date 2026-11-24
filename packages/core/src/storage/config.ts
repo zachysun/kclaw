@@ -6,7 +6,7 @@ import type { KclawPaths } from "./paths.js"
 import type { NotifyChannel } from "../notify/notify.js"
 import { isPermissionMode, type PermissionMode } from "../permissions/modes.js"
 import { DEFAULT_SENSITIVE_FILES } from "../permissions/sensitive-files.js"
-import { validateWaterlineConfig } from "../session/waterlines.js"
+import { validateWaterlineConfig, validateCompactStrategyConfig } from "../session/waterlines.js"
 
 /**
  * One provider entry: a reachable endpoint plus the single model it serves.
@@ -150,6 +150,17 @@ export interface KclawConfig {
     compactPanicRatio?: number
     compactAheadRatio?: number
     compactPackRatio?: number
+    /**
+     * 压缩实现档（"waterline" 五条阈值线 / "single" 单阈值同步压缩 /
+     * "off" 不压缩）。默认 "waterline"。评测消融的切换键；策略值与
+     * single 两占比由 loadConfig 硬校验、启动即失败（loadConfig 从不
+     * 抛错的纪律在此键上有意破例：评测 config 是程序生成的）。
+     */
+    compactStrategy?: "waterline" | "single" | "off"
+    /** single 档触发线（预算占比，默认 0.8）。仅 compactStrategy 为 "single" 时生效。 */
+    compactSingleThreshold?: number
+    /** single 档压缩后的目标占比（默认 0.33）。仅 compactStrategy 为 "single" 时生效。 */
+    compactSingleTarget?: number
     /** Tool results kept verbatim in the provider view. 0 = no count-based eviction (default). */
     toolResultKeep?: number
     /** 工具死循环守卫：同一工具调用（同名同参数）连续执行 N 次后，向该次结果附加换策略提醒。0 = 关闭；默认 5（读取处保底）。 */
@@ -455,6 +466,9 @@ function parseConfig(raw: string, path: string): KclawConfig {
   // (target < ahead < at < panic) fall back to the module defaults with one
   // warning; the pack line is validated independently (decoupled by design).
   validateWaterlineConfig(merged.sessions)
+  // 压缩实现档是评测变体的程序生成键：硬校验、启动即失败（从不抛错纪律的
+  // 有意破例——静默回退会让消融在错误配置下静默运行，见 waterlines 模块说明）。
+  validateCompactStrategyConfig(merged.sessions)
   validateProviderEntries(merged)
   validateTeamConfig(merged)
   validateSkillsConfig(merged)

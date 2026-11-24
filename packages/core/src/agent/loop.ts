@@ -401,6 +401,14 @@ export async function runAgent(input: RunInput, deps: AgentDeps): Promise<RunOut
       stopReason = "end_turn"
       usage = { inputTokens: 0, outputTokens: 0 }
       usageRecorded = false
+      // single 压缩档的检查位（pre-request 位置）：每次组装请求前同步判定，
+      // 含首次请求——compaction-check 只在工具批次后触发，首次请求前没有检查
+      // 点。与 compaction-check 同一应用方式：非 null 视图换压缩视图，从本请求
+      // 起生效（buildMessages）。失败不补救（省略保底）。
+      try {
+        const pre = await deps.hooks.run("pre-request", {})
+        if (pre !== null && pre !== undefined) compacted = pre
+      } catch { /* 压缩失败不补救：省略保底 */ }
       try {
         for await (const ev of streamWithAbort(deps.llm.stream({
           model: deps.model,

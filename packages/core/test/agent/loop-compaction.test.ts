@@ -89,6 +89,27 @@ describe("compaction hooks in the agent loop", () => {
     expect(events.some((e) => e.type === "run.failed")).toBe(false)
   })
 
+  it("pre-request 在每次组装请求前触发（含首次），返回的视图从本请求起生效", async () => {
+    const views: ProviderMessage[][] = []
+    let fired = 0
+    const events: AgentEvent[] = []
+    const deps: AgentDeps = {
+      ...baseDeps(toolThenEndRecording(views), events),
+      hooks: chainOf(hook("pre", "pre-request", () => {
+        fired += 1
+        // 只在首次请求前返回视图——第二次起返回 null，验证位置每次都触发
+        return fired === 1 ? { upto: "u1", top: "S" } : null
+      })),
+    }
+    const outcome = await runAgent(baseInput([userMsg("u0", "很早的话题"), userMsg("u1", "upto 消息")]), deps)
+    expect(outcome.stopReason).toBe("end_turn")
+    // 首次请求之前就应用了视图：views[0] 的 messages[0] 即压缩摘要，原文不再出现
+    expect(String(views[0]![0]!.content)).toContain("<compacted-summary>\nS")
+    expect(views[0]!.map((m) => JSON.stringify(m)).join("\n")).not.toContain("很早的话题")
+    // 一次工具轮 + 一次收尾 = 两次请求，位置各触发一次
+    expect(fired).toBe(2)
+  })
+
   it("超限且未收到 delta 时重试一次并成功", async () => {
     const views: ProviderMessage[][] = []
     const events: AgentEvent[] = []

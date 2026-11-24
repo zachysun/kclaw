@@ -223,3 +223,37 @@ describe("Compactor 段摘要前缀复用（R6）", () => {
     }
   })
 })
+
+describe("Compactor 实现档（single）", () => {
+  /** 全量约 1100 token 的短历史：预算 2000 下低于黄线（0.8×2000=1600）、
+   *  高于 single 触发线（0.5×2000=1000）；最后一条 user 消息自带足量文本，
+   *  让 chooseBoundary 的保留窗能落在它身上（起点索引 > 0 的 user 消息）。 */
+  function midHistory(sessionId: string) {
+    const u0 = newMessage(sessionId, "user", [{ id: "b-u0", type: "text", text: "早期的很长话题。".repeat(60) }])
+    const a1 = newAssistantMessage(sessionId, "m1", [{ id: "b-t1", type: "text", text: "回答正文。".repeat(60) }])
+    const u1 = newMessage(sessionId, "user", [{ id: "b-u1", type: "text", text: "整理清单要点与风险结论，逐条说明。".repeat(40) }])
+    return [u0, a1, u1]
+  }
+
+  it("single 档豁免活跃段黄线细判：黄线口径会 declined 的历史照常压缩", async () => {
+    const { dir, sessions, compactor, config } = makeEnv()
+    const singleCfg = { sessions: { ...(config.sessions as object), compactStrategy: "single" as const, compactSingleThreshold: 0.5, compactSingleTarget: 0.2 } } as unknown as KclawConfig
+    try {
+      const session = sessions.create("single 会话")
+      const history = midHistory(session.id)
+      for (const m of history) sessions.appendMessage(session.id, m)
+
+      // 对照：waterline（默认）同一历史按活跃段黄线细判 declined
+      const wl = await compactor.compact(session.id, history, "", config, () => ({ llm: stubSummarizer([]), model: "mock-model" }))
+      expect(wl.status).toBe("declined")
+
+      // single：细判豁免、边界按自己的目标占比切出 → applied
+      const out = await compactor.compact(session.id, history, "", singleCfg, () => ({ llm: stubSummarizer([]), model: "mock-model" }))
+      expect(out.status).toBe("applied")
+      const [record] = sessions.readCompactions(session.id)
+      expect(record.top).toContain("（归并摘要）")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
