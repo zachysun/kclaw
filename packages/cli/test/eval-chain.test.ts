@@ -40,6 +40,21 @@ describe("kclaw eval 整链（真 daemon + 脚本化 provider）", { skip: !sand
       copyFileSync(join(REPO_EVALS, "self-check", d, "run.sh"), join(evalsDir, "self-check", d, "run.sh"))
     }
     const evalHomeRoot = join(SCRATCH, "homes")
+    // 一题两变体：验证「组合之间重启 daemon」——两个变体的 config 不同，
+    // 复用同一个 daemon 会让第二个变体的键覆盖静默不生效（回归防线）。
+    writeFileSync(join(evalsDir, "self-check", "task.toml"), [
+      'category = "whole-harness"',
+      "timeout_sec = 60",
+      "",
+      "[[variant]]",
+      'name = "变体甲"',
+      "[variant.config]",
+      "",
+      "[[variant]]",
+      'name = "变体乙"',
+      "[variant.config]",
+      'sessions.toolResultKeep = 2',
+    ].join("\n"))
 
     const outcome = await evalRun(["self-check"], {
       evalsDir,
@@ -53,15 +68,17 @@ describe("kclaw eval 整链（真 daemon + 脚本化 provider）", { skip: !sand
 
     const record = JSON.parse(readFileSync(outcome.recordPath!, "utf8")) as {
       kinds: string[]
-      trials: { task: string; verdict: string; sessionId: string; usage: { inputTokens: number } | undefined; steps: number }[]
+      trials: { task: string; variant: string; verdict: string; sessionId: string; usage: { inputTokens: number } | undefined; steps: number }[]
       combos: { variant: string; entry: string; daemonPid: number }[]
       aggregate: { pass: number; fail: number; timeout: number; error: number }
       evalHome: string
     }
     expect(record.kinds).toEqual(["whole-harness"])
-    expect(record.aggregate.pass).toBe(1)
+    expect(record.aggregate.pass).toBe(2)
     expect(record.aggregate.fail).toBe(0)
-    expect(record.combos).toHaveLength(1)
+    expect(record.combos).toHaveLength(2)
+    // 两个组合必须各起各的 daemon（按组合重启，config 才会被重新加载）
+    expect(record.combos[0]!.daemonPid).not.toBe(record.combos[1]!.daemonPid)
     expect(record.combos[0]!.entry).toBe("self-check")
     const trial = record.trials[0]!
     expect(trial.task).toBe("self-check")

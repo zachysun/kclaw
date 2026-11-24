@@ -127,7 +127,18 @@ export interface KclawConfig {
      */
     allowPrivateNetworks?: boolean
   }
-  bash: { timeoutMs: number; maxOutputBytes: number }
+  bash: {
+    timeoutMs: number
+    maxOutputBytes: number
+    /**
+     * 后台进程面（bash 的 run_in_background 与 process_* 三件套）的总开关。
+     * false 时 daemon 不创建进程注册表，run-assembly 也就不装配这部分工具面
+     * ——模型调 run_in_background 得到的是「工具不存在」。评测 run 用它把
+     * 后台进程从源头去掉（spec §5 step 3：超时取消与停 daemon 时不存在逃过
+     * 清理的遗留进程）。默认 true。
+     */
+    runInBackground?: boolean
+  }
   /**
    * Bash OS sandbox (permission batch A). When enabled and the platform
    * sandbox (macOS sandbox-exec / Linux bubblewrap) is available, `default`

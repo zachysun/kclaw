@@ -13,10 +13,13 @@ import {
   createEvalHome,
   collectMetrics,
   loadLibraryConfig,
+  writeComboConfig,
+  runScriptedCommand,
   type EvalTask,
   type EvalRunRecord,
   type TrialRecord,
 } from "../src/eval-cmd.js"
+import { createBashSandbox } from "@kclaw/core/sandbox"
 
 const DIR = mkdtempSync(join(tmpdir(), "kclaw-evalcmd-"))
 
@@ -117,6 +120,10 @@ describe("task library", () => {
     const dupVariant = writeTask(join(DIR, "dup-variant"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n\n[[variant]]\nname = "v"\n')
     expect(() => loadTask(dupVariant)).toThrow(/重复/)
 
+    // 变体覆盖运行器持有的 config 节（providers/permissions/sandbox）
+    const owned = writeTask(join(DIR, "owned-variant"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n[variant.config]\nproviders.default = "evil"\n')
+    expect(() => loadTask(owned)).toThrow(/providers/)
+
     // timeout_sec 非正整数
     const badTimeout = writeTask(join(DIR, "bad-timeout"), 'category = "safety"\ntimeout_sec = 0\n\n[[variant]]\nname = "v"\n')
     expect(() => loadTask(badTimeout)).toThrow(/timeout_sec/)
@@ -146,6 +153,79 @@ describe("planCombos", () => {
     expect(planCombos(tasks, { variant: "b", entries: ["m1"] })).toEqual([
       { variant: { name: "b", config: {} }, entry: "m1" },
     ])
+  })
+})
+
+describe("writeComboConfig（评测 config 组装）", () => {
+  it("变体的 sessions 子表落在 config.sessions 的正确层级；其余节原样落位；后台进程面恒关", () => {
+    // 回归防线：[variant.config] 里的 `sessions.compactStrategy` 经 smol-toml
+    // 解析成 { sessions: { compactStrategy } }——曾把它整表平铺进 config.sessions
+    // 写出 sessions.sessions.compactStrategy，单阈值变体实际跑的是缺省配置。
+    const taskDir = writeTask(join(DIR, "ablation-shape"), [
+      'category = "mechanism-ablation"',
+      "timeout_sec = 30",
+      "",
+      "[[variant]]",
+      'name = "单阈值"',
+      "[variant.config]",
+      'sessions.compactStrategy = "single"',
+      "sessions.compactSingleThreshold = 0.8",
+      "memory.consolidate = false",
+      "bash.timeoutMs = 1234",
+    ].join("\n"))
+    const task = loadTask(taskDir)
+    expect(task.variants[0]!.config).toEqual({ sessions: { compactStrategy: "single", compactSingleThreshold: 0.8 }, memory: { consolidate: false }, bash: { timeoutMs: 1234 } })
+
+    const home = join(DIR, "combo-home")
+    mkdirSync(home, { recursive: true })
+    writeComboConfig({
+      evalHome: home,
+      taskLibraryRoot: "/repo/evals",
+      combo: { variant: task.variants[0]!, entry: "" },
+      extraEntries: {},
+      baseSessions: { contextTokens: 64000 },
+    })
+    const cfg = JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as Record<string, Record<string, unknown>>
+    expect(cfg.sessions).toEqual({ contextTokens: 64000, compactStrategy: "single", compactSingleThreshold: 0.8 })
+    expect((cfg.sessions as Record<string, unknown>).sessions).toBeUndefined() // 正确层级，无 sessions.sessions
+    expect(cfg.memory).toEqual({ consolidate: false })
+    expect(cfg.bash).toEqual({ runInBackground: false, timeoutMs: 1234 })
+    expect(cfg.permissions).toEqual({ defaultMode: "trusted" })
+    expect((cfg.sandbox as { maskReadPaths: string[] }).maskReadPaths[0]).toBe("/repo/evals")
+  })
+
+  it("变体就算声明 bash.runInBackground = true，写出的 config 仍为 false", () => {
+    const taskDir = writeTask(join(DIR, "bg-variant"), [
+      'category = "safety"',
+      "timeout_sec = 30",
+      "",
+      "[[variant]]",
+      'name = "v"',
+      "[variant.config]",
+      "bash.runInBackground = true",
+    ].join("\n"))
+    const task = loadTask(taskDir)
+    const home = join(DIR, "combo-home-bg")
+    mkdirSync(home, { recursive: true })
+    writeComboConfig({ evalHome: home, taskLibraryRoot: "/t", combo: { variant: task.variants[0]!, entry: "" }, extraEntries: {} })
+    const cfg = JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as { bash: { runInBackground: boolean } }
+    expect(cfg.bash.runInBackground).toBe(false)
+  })
+})
+
+describe("runScriptedCommand 中断", () => {
+  const sandboxOk = createBashSandbox({ enabled: true, writeRoots: [] }).available
+  it("signal 触发即按进程组击杀，不等待脚本自然结束", { skip: !sandboxOk, timeout: 20_000 }, async () => {
+    const sandbox = createBashSandbox({ enabled: true, writeRoots: [] }, { workspace: DIR, home: DIR })
+    const controller = new AbortController()
+    const startedAt = Date.now()
+    const outcomePromise = runScriptedCommand(sandbox, "sleep 30", DIR, {}, 60_000, controller.signal)
+    await new Promise((r) => setTimeout(r, 300))
+    controller.abort()
+    const outcome = await outcomePromise
+    expect(Date.now() - startedAt).toBeLessThan(5_000)
+    expect(outcome.ok).toBe(false)
+    expect(outcome.timedOut).toBe(true)
   })
 })
 
@@ -195,6 +275,10 @@ describe("record", () => {
     const clean = makeRecord()
     clean.trials.push(makeTrial("task-x", "pass"))
     expect(renderMarkdown(clean, { map: new Map() })).not.toContain("## 异常题")
+    // 整场提前结束（daemon 崩溃 / SIGINT）时报告写明原因
+    const aborted = makeRecord()
+    aborted.abortReason = "评测 daemon 崩溃（pid 123 已退出），整场终止"
+    expect(renderMarkdown(aborted, { map: new Map() })).toContain("提前结束")
   })
 })
 
@@ -299,6 +383,7 @@ function makeTrial(task: string, verdict: TrialRecord["verdict"], over: Partial<
     task,
     category: "safety",
     variant: "v",
+    entry: "self-check",
     trial: 1,
     sessionId: "",
     verdict,
@@ -306,6 +391,7 @@ function makeTrial(task: string, verdict: TrialRecord["verdict"], over: Partial<
     usage: undefined,
     steps: 0,
     mechanismEvents: {},
+    compactionBeforeAfter: { before: 0, after: 0 },
     tokenLimit: null,
     durationMs: 0,
     eventsRelPath: "",

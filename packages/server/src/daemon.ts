@@ -494,14 +494,19 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
   // get the notice run queued next, idle ones are woken. A session that has
   // since been deleted simply drops the notice. Boot adoption probes
   // journaled groups: live ones re-join the registry, dead ones deliver.
-  const processRegistry = new ProcessRegistry({
-    noticesPath: paths.processNotices,
-    onRegister: (entry) =>
-      bus.emit(
-        makeEvent("process.started", { processId: entry.id, sessionId: entry.sessionId, command: entry.command }),
-      ),
-  })
-  processRegistry.onNotice((notice) => {
+  // bash.runInBackground = false skips the registry entirely: run-assembly
+  // only surfaces run_in_background and the process_* trio when it receives
+  // one, so eval homes (which turn it off) never create background processes.
+  const processRegistry = config.bash.runInBackground === false
+    ? undefined
+    : new ProcessRegistry({
+        noticesPath: paths.processNotices,
+        onRegister: (entry) =>
+          bus.emit(
+            makeEvent("process.started", { processId: entry.id, sessionId: entry.sessionId, command: entry.command }),
+          ),
+      })
+  processRegistry?.onNotice((notice) => {
     if (notice.exitCode !== null && notice.exitCode > 0) {
       bus.emit(
         makeEvent("process.failed", {
@@ -691,7 +696,7 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
 
   // 后台进程收编：检测上次未送达通知里的进程组，活的重进注册表、死的补发
   // 通知（run 已初始化，enqueued 安全）。失败只记日志，不阻塞启动。
-  void processRegistry.adopt().catch((err) => console.error("kclaw process registry adopt failed:", err))
+  void processRegistry?.adopt().catch((err) => console.error("kclaw process registry adopt failed:", err))
 
   // Feishu channel (#45, managed since #46): opt-in via ~/.kclaw/feishu.json
   // (enabled). Started AFTER the schedulers under the manager's own hard

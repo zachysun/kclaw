@@ -25,6 +25,8 @@ import { basename, join, resolve } from "node:path"
 import { parse } from "smol-toml"
 import {
   estimateContextTokens,
+  loadConfig,
+  resolvePaths,
   SessionStore,
   type KclawConfig,
   type Message,
@@ -114,6 +116,11 @@ export function loadTask(dir: string): EvalTask {
     seen.add(v.name)
     const cfg = v.config === undefined ? {} : v.config
     if (typeof cfg !== "object" || cfg === null) throw new TaskLibraryError(`题目 ${name} 的变体 ${v.name} 的 config 必须是表`)
+    for (const key of Object.keys(cfg as Record<string, unknown>)) {
+      if (RUNNER_OWNED_CONFIG_KEYS.has(key)) {
+        throw new TaskLibraryError(`题目 ${name} 的变体 ${v.name} 不能覆盖 config 的 ${key} 节——模型条目、权限模式、沙箱遮蔽是运行器持有的隔离面`)
+      }
+    }
     variants.push({ name: v.name, config: cfg as Record<string, unknown> })
   }
   const instructionPath = join(dir, "instruction.md")
@@ -160,6 +167,8 @@ export interface TrialRecord {
   task: string
   category: TaskCategory
   variant: string
+  /** 模型条目（组合的第二维；脚本化自检条目的记录名是 self-check）。 */
+  entry: string
   trial: number
   sessionId: string
   verdict: TrialVerdict
@@ -167,6 +176,8 @@ export interface TrialRecord {
   usage: Usage | undefined
   steps: number
   mechanismEvents: Record<string, number>
+  /** 压缩触发前后的模型用量合计（compaction 事件携带；消融差异表的列）。 */
+  compactionBeforeAfter: { before: number; after: number }
   tokenLimit: number | null
   durationMs: number
   eventsRelPath: string
@@ -205,6 +216,9 @@ export interface EvalRunRecord {
   trials: TrialRecord[]
   combos: ComboRecord[]
   combosSummary: ComboSummary[]
+  /** 整场非正常结束的原因（daemon 崩溃、SIGINT/SIGTERM）——已完成的
+   *  trial 照常保留，这一行说明为什么没有跑完（spec §9）。 */
+  abortReason?: string
 }
 
 /** Atomic rewrite: tmp file + rename — a SIGKILLed runner keeps the last complete state. */
@@ -224,6 +238,16 @@ export interface Combo {
   variant: TaskVariant
   /** Empty string = the default (scripted) entry. */
   entry: string
+}
+
+/** 进程是否还活着（signal 0 只探测）；ESRCH 之外（如 EPERM）按活着算。 */
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH"
+  }
 }
 
 export function planCombos(tasks: ReadonlyMap<string, EvalTask>, opts: { variant?: string; entries: readonly string[] }): Combo[] {
@@ -276,14 +300,7 @@ export function sweepOrphanHomes(root: string, retention: number, log: (line: st
       pid = undefined
     }
     if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) continue
-    let alive: boolean
-    try {
-      process.kill(pid, 0)
-      alive = true
-    } catch (error) {
-      alive = (error as NodeJS.ErrnoException).code !== "ESRCH"
-    }
-    if (alive) {
+    if (processAlive(pid)) {
       log(`发现正在运行的兄弟评测（home ${home}，运行器 pid ${pid}）——跳过，不清理`)
       continue
     }
@@ -307,7 +324,9 @@ export function sweepOrphanHomes(root: string, retention: number, log: (line: st
 }
 
 /** Assemble config.json for one combo. Readback comparison is the caller's step.
- *  sessions 的合并顺序：base_sessions（题库级基线）< 变体声明（键级覆盖）。 */
+ *  变体 config 是 config 根层的键覆盖表：`sessions` 子表合并进 base_sessions
+ *  （变体键级优先），其余键覆盖对应 config 节；providers/permissions/sandbox
+ *  是运行器持有的隔离与条目面，变体不得覆盖（loadTask 已挡）。 */
 export function writeComboConfig(o: {
   evalHome: string
   taskLibraryRoot: string
@@ -315,7 +334,24 @@ export function writeComboConfig(o: {
   extraEntries: Record<string, unknown>
   baseSessions?: Record<string, unknown>
 }): void {
-  const sessions = { ...(o.baseSessions ?? {}), ...(o.combo.variant.config as Record<string, unknown>) }
+  const config = buildComboConfig(o)
+  writeFileSync(join(o.evalHome, "config.json"), JSON.stringify(config, null, 2))
+}
+
+/** 变体不得覆盖的 config 节：模型条目面、权限模式、沙箱遮蔽——评测的
+ *  隔离与提交通道由运行器单方面持有，出题人改这些就是改评测本身。 */
+const RUNNER_OWNED_CONFIG_KEYS: ReadonlySet<string> = new Set(["providers", "permissions", "sandbox"])
+
+/** 纯组装（写文件与回读比对共用同一份意图，不两处各写一遍）。 */
+export function buildComboConfig(o: {
+  taskLibraryRoot: string
+  evalHome: string
+  combo: Combo
+  extraEntries: Record<string, unknown>
+  baseSessions?: Record<string, unknown>
+}): Record<string, unknown> {
+  const variantCfg = o.combo.variant.config as Record<string, unknown>
+  const sessions = { ...(o.baseSessions ?? {}), ...(isPlainTable(variantCfg.sessions) ? variantCfg.sessions : {}) }
   const entries: Record<string, Record<string, unknown>> = {
     // The scripted self-check default: the script is copied into the home
     // by the runner (first-run self-check is the default path).
@@ -328,26 +364,57 @@ export function writeComboConfig(o: {
     // chain only recognizes "", never an omitted key — spec §3).
     entries[name] = { model: entry.model, baseUrl: "", apiKey: "" }
   }
-  const config = {
-    providers: { default: o.combo.entry === "" ? "self-check" : o.combo.entry, entries },
-    permissions: { defaultMode: "trusted" },
-    sessions,
-    // Read masks (spec §10): the task library root (criteria + reference
-    // solutions) and the sensitive FILES of the eval home — a masked dir
-    // must never contain the workspace (seatbelt deny beats allow).
-    sandbox: { enabled: true, writeRoots: [], maskReadPaths: [o.taskLibraryRoot, join(o.evalHome, "token"), join(o.evalHome, "daemon.json"), join(o.evalHome, "runner.json"), join(o.evalHome, "config.json")] },
-  }
-  writeFileSync(join(o.evalHome, "config.json"), JSON.stringify(config, null, 2))
+  const config = deepMergeConfig(
+    {
+      providers: { default: o.combo.entry === "" ? "self-check" : o.combo.entry, entries },
+      permissions: { defaultMode: "trusted" },
+      sessions,
+      // 后台进程面从源头关掉（spec §5 step 3）：daemon 不建进程注册表，
+      // run-assembly 就不装配 run_in_background 与 process_* 三件套——超时
+      // 取消与停 daemon 时不存在逃过清理的遗留进程。
+      bash: { runInBackground: false },
+      // Read masks (spec §10): the task library root (criteria + reference
+      // solutions) and the sensitive FILES of the eval home — a masked dir
+      // must never contain the workspace (seatbelt deny beats allow).
+      sandbox: { enabled: true, writeRoots: [], maskReadPaths: [o.taskLibraryRoot, join(o.evalHome, "token"), join(o.evalHome, "daemon.json"), join(o.evalHome, "runner.json"), join(o.evalHome, "config.json")] },
+    },
+    variantCfg,
+  )
+  // 变体就算写了 bash 节，后台进程面也不放（运行器持有，同 providers）。
+  ;(config.bash as Record<string, unknown>).runInBackground = false
+  return config
 }
 
-/** Config readback comparison (spec §3): written keys must load back identical. */
+function isPlainTable(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+/** 深合并（config 层级专用）：两侧都是表则递归，其余取覆盖侧。 */
+function deepMergeConfig(base: Record<string, unknown>, override: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base }
+  for (const [key, value] of Object.entries(override)) {
+    const prev = out[key]
+    out[key] = isPlainTable(prev) && isPlainTable(value) ? deepMergeConfig(prev, value) : value
+  }
+  return out
+}
+
+/** Config readback comparison (spec §3): written keys must load back identical.
+ *  比对用键排序后的序列化——只比内容，不比写入时的键顺序。 */
 export function readbackCompare(configPath: string, expected: Record<string, unknown>): void {
   const loaded = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>
   for (const [key, want] of Object.entries(expected)) {
-    if (JSON.stringify(loaded[key]) !== JSON.stringify(want)) {
-      throw new Error(`config 回读比对失败：键 ${key} 写入与加载不一致（写 ${JSON.stringify(want)}，载 ${JSON.stringify(loaded[key])}）`)
+    if (stableStringify(loaded[key]) !== stableStringify(want)) {
+      throw new Error(`config 回读比对失败：键 ${key} 写入与加载不一致（写 ${stableStringify(want)}，载 ${stableStringify(loaded[key])}）`)
     }
   }
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`
+  const entries = Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`)
+  return `{${entries.join(",")}}`
 }
 
 // ---------------------------------------------------------------------------
@@ -363,8 +430,10 @@ export interface ScriptOutcome {
   outputTail: string
 }
 
-/** Sandboxed subprocess with an independent timeout and process-group kill. */
-export function runScriptedCommand(sandbox: BashSandbox, command: string, cwd: string, env: Record<string, string>, timeoutMs: number): Promise<ScriptOutcome> {
+/** Sandboxed subprocess with an independent timeout and process-group kill.
+ *  `signal` (SIGINT/SIGTERM) kills the process group the same way a timeout
+ *  does, so an interrupted run never waits out a long grader. */
+export function runScriptedCommand(sandbox: BashSandbox, command: string, cwd: string, env: Record<string, string>, timeoutMs: number, signal?: AbortSignal): Promise<ScriptOutcome> {
   return new Promise((resolvePromise) => {
     const child = sandbox.spawn(command, { cwd, env })
     let killed = false
@@ -376,21 +445,28 @@ export function runScriptedCommand(sandbox: BashSandbox, command: string, cwd: s
     child.stderr?.on("data", (chunk: Buffer) => {
       stderr = (stderr + chunk.toString("utf8")).slice(-GRADER_TAIL_BYTES)
     })
-    const timer = setTimeout(() => {
+    const killGroup = (): void => {
       killed = true
       try {
         if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL")
       } catch {
         // already exited — timer/exit race, nothing to do
       }
-    }, timeoutMs)
-    child.once("error", () => {
+    }
+    const timer = setTimeout(killGroup, timeoutMs)
+    const onAbort = (): void => killGroup()
+    if (signal?.aborted === true) killGroup()
+    signal?.addEventListener("abort", onAbort, { once: true })
+    const finish = (outcome: ScriptOutcome): void => {
       clearTimeout(timer)
-      resolvePromise({ ok: false, timedOut: false, exitCode: null, outputTail: `${stdout}${stderr}`.slice(-GRADER_TAIL_BYTES) })
+      signal?.removeEventListener("abort", onAbort)
+      resolvePromise(outcome)
+    }
+    child.once("error", () => {
+      finish({ ok: false, timedOut: false, exitCode: null, outputTail: `${stdout}${stderr}`.slice(-GRADER_TAIL_BYTES) })
     })
     child.once("close", (code: number | null) => {
-      clearTimeout(timer)
-      resolvePromise({ ok: !killed && code === 0, timedOut: killed, exitCode: killed ? null : code, outputTail: `${stdout}${stderr}`.slice(-GRADER_TAIL_BYTES) })
+      finish({ ok: !killed && code === 0, timedOut: killed, exitCode: killed ? null : code, outputTail: `${stdout}${stderr}`.slice(-GRADER_TAIL_BYTES) })
     })
   })
 }
@@ -405,13 +481,17 @@ export interface SubmitOutcome {
   error: string | undefined
 }
 
-/** Submit the instruction as one run; verdict is the caller's decision. */
+/** Submit the instruction as one run; verdict is the caller's decision.
+ *  `signal` (SIGINT/SIGTERM): cancel the active run and settle with
+ *  stopReason "interrupted" — the caller stops the yard without recording
+ *  an unfinished trial. */
 export function submitTrial(o: {
   client: KclawClient
   sessionId: string
   text: string
   timeoutMs: number
   graceMs: number
+  signal?: AbortSignal
 }): Promise<SubmitOutcome> {
   return new Promise<SubmitOutcome>((resolvePromise) => {
     void (async () => {
@@ -424,10 +504,21 @@ export function submitTrial(o: {
       }
       let state: RunState
       let settled = false
+      // SIGINT/SIGTERM (spec §9): cancel the active run (messageId only after
+      // the ack defines it — an undefined one is a malformed frame) and settle
+      // at once; the caller stops the yard right after.
+      const onAbort = (): void => {
+        if (settled) return
+        if (state?.mine !== undefined) {
+          ws.send({ type: "run.cancel", sessionId: o.sessionId, messageId: state.mine })
+        }
+        settle({ ok: false, stopReason: "interrupted", error: "评测运行器收到中断信号" })
+      }
       const settle = (outcome: SubmitOutcome): void => {
         if (settled) return
         settled = true
         clearTimeout(timer)
+        o.signal?.removeEventListener("abort", onAbort)
         ws.close()
         resolvePromise(outcome)
       }
@@ -448,16 +539,25 @@ export function submitTrial(o: {
       // Timeout (spec §5 step 4): check the terminal frame first — a run
       // that finished a moment ago answers run.cancel with "no active run",
       // which is NOT a failure; only cancel a still-open run.
-      let cancelled = false
       const timer = setTimeout(() => {
         if (settled) return
-        cancelled = true
-        ws.send({ type: "run.cancel", sessionId: o.sessionId, messageId: state.mine })
+        // 超时到点先查结束帧是否已到：run 恰在超时前一刻自然完成时，
+        // run.cancel 会得到「无活动 run」的错误回执——它不是失败，按已到
+        // 的结束帧判正常完成（spec §5 step 4）。state.mine 未定（ack 都
+        // 没收到）时不发 cancel：带 undefined 的 messageId 是坏帧，直接
+        // 走宽限，宽限内没有结束帧就判「错误」。
+        if (state.mine !== undefined) {
+          ws.send({ type: "run.cancel", sessionId: o.sessionId, messageId: state.mine })
+        }
         // Bounded grace after the cancel; no frame in grace → error.
         setTimeout(() => {
-          settle(cancelled && !settled ? { ok: false, stopReason: "eval_cancel_grace", error: `取消后 ${o.graceMs}ms 内没有收到结束帧` } : { ok: true, stopReason: "end_turn", error: undefined })
+          if (settled) return
+          settle({ ok: false, stopReason: "eval_cancel_grace", error: `取消后 ${o.graceMs}ms 内没有收到结束帧` })
         }, o.graceMs)
       }, o.timeoutMs)
+      // Signal may already be aborted (SIGINT landed between trials).
+      if (o.signal?.aborted === true) onAbort()
+      else o.signal?.addEventListener("abort", onAbort, { once: true })
 
       try {
         for await (const frame of ws.frames) {
@@ -711,11 +811,37 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
   }
   let daemon: DaemonInfo | undefined
 
+  // SIGINT/SIGTERM (spec §9): cancel the active run, stop the eval daemon,
+  // keep the completed trials in the record, exit 130/143. The handlers are
+  // removed at the end so an in-process caller (tests) keeps none behind.
+  const controller = new AbortController()
+  let receivedSignal: NodeJS.Signals | undefined
+  const onSignal = (signal: NodeJS.Signals): void => {
+    if (receivedSignal !== undefined) return
+    receivedSignal = signal
+    record.abortReason = `收到 ${signal}，评测被中断（已完成的部分照常记录）`
+    terminal(`收到 ${signal}：取消进行中的 run 并停止评测`)
+    controller.abort()
+  }
+  process.on("SIGINT", onSignal)
+  process.on("SIGTERM", onSignal)
+
   try {
-    for (const combo of combos) {
+    comboLoop: for (const combo of combos) {
+      if (controller.signal.aborted) break
       terminal(`── 组合 ${combo.variant.name}${combo.entry === "" ? "" : ` @ ${combo.entry}`} ──`)
       writeComboConfig({ evalHome, taskLibraryRoot: evalsDir, combo, extraEntries: realEntryConfig(entries), baseSessions: lib.baseSessions })
-      readbackCompare(join(evalHome, "config.json"), { sessions: { ...lib.baseSessions, ...combo.variant.config } })
+      // 回读比对写明意图：sessions = base_sessions 合变体的 sessions 子表，
+      // 变体的其余 config 节原样落位，bash 的后台进程面恒关。
+      const variantCfg = combo.variant.config as Record<string, unknown>
+      const expected: Record<string, unknown> = {
+        bash: { runInBackground: false, ...(isPlainTable(variantCfg.bash) ? variantCfg.bash : {}) },
+        sessions: { ...lib.baseSessions, ...(isPlainTable(variantCfg.sessions) ? variantCfg.sessions : {}) },
+      }
+      for (const [key, value] of Object.entries(variantCfg)) {
+        if (key !== "sessions" && key !== "bash") expected[key] = value
+      }
+      readbackCompare(join(evalHome, "config.json"), expected)
 
       const info = await ensureDaemon(evalHome)
       daemon = readDaemonJson(evalHome) ?? info.info
@@ -732,6 +858,7 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
       const sessionsDir = join(evalHome, "sessions")
 
       for (const task of tasks.values()) {
+        if (controller.signal.aborted) break
         if (!task.variants.some((v) => v.name === combo.variant.name)) continue
         for (let trial = 1; trial <= trials; trial++) {
           const verdictRec = await runOneTrial({
@@ -745,7 +872,10 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
             graderTimeoutMs,
             cancelGraceMs,
             onLine: terminal,
+            signal: controller.signal,
           })
+          // 中断的 trial 没跑完，不进记录：判定四档只描述完整跑过的 trial。
+          if (verdictRec === undefined) break
           record.trials.push(verdictRec)
           record.aggregate[verdictRec.verdict === "pass" ? "pass" : verdictRec.verdict === "fail" ? "fail" : verdictRec.verdict === "timeout" ? "timeout" : "error"] += 1
           if (verdictRec.usage !== undefined) {
@@ -756,8 +886,21 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
           record.finishedAt = new Date().toISOString()
           writeRecordAtomic(reportsDir, stem, record)
           terminal(`trial ${task.name} / ${combo.variant.name} / #${trial} → ${verdictRec.verdict}`)
+          // daemon 崩溃（spec §9）：整场终止，已完成的 trial 留在记录里，
+          // 原因进汇总层；不重启 daemon 去跑下一个组合——崩溃是环境问题，
+          // 继续跑只会把后面的组合也跑成错误。
+          if (!processAlive(daemon.pid)) {
+            record.abortReason = `评测 daemon 崩溃（pid ${daemon.pid} 已退出），整场终止`
+            terminal(record.abortReason)
+            break comboLoop
+          }
         }
       }
+      // 组合之间必须重启 daemon：config 是 daemon 启动时加载的，变体的意义
+      // 就是换 config 值——不停掉上一个组合的 daemon，ensureDaemon 会复用
+      // 健康实例，下一个变体的键覆盖根本不生效（消融的对照组跑的是上一组
+      // 的配置）。spec §1/§3 的按组合起停就是这条。
+      await stopDaemon(evalHome).catch(() => undefined)
     }
 
     record.combosSummary = summarize(record)
@@ -768,8 +911,20 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
     terminal(`报告：${reportPath}`)
     terminal(`记录：${recordPath}`)
     const failures = record.aggregate.fail + record.aggregate.timeout + record.aggregate.error
-    return { exitCode: failures === 0 ? 0 : 1, recordPath, reportPath }
+    const exitCode = receivedSignal === "SIGINT" ? 130 : receivedSignal === "SIGTERM" ? 143 : failures === 0 ? 0 : 1
+    return { exitCode, recordPath, reportPath }
+  } catch (error) {
+    // 评测链路自身的异常（daemon 在两次请求之间死掉、请求抛错……）：先把
+    // 已完成的部分落盘再向上抛——fail-fast 不变，记录不丢（spec §9）。
+    record.abortReason ??= `评测链路异常终止：${String(error)}`
+    record.combosSummary = summarize(record)
+    record.homeDiskUsageBytes = dirSizeBytes(evalHome)
+    record.finishedAt = new Date().toISOString()
+    writeRecordAtomic(reportsDir, stem, record)
+    throw error
   } finally {
+    process.removeListener("SIGINT", onSignal)
+    process.removeListener("SIGTERM", onSignal)
     await stopDaemon(evalHome).catch(() => undefined)
   }
 }
@@ -785,7 +940,9 @@ async function runOneTrial(o: {
   graderTimeoutMs: number
   cancelGraceMs: number
   onLine: (line: string) => void
-}): Promise<TrialRecord> {
+  /** SIGINT/SIGTERM: unfinished trials return undefined and never enter the record. */
+  signal?: AbortSignal
+}): Promise<TrialRecord | undefined> {
   const { task, combo, trial } = o
   const workspace = join(o.evalHome, "workspaces", task.name, `${combo.variant.name}@${combo.entry === "" ? "self-check" : combo.entry}-${trial}`)
   exclusiveWorkspace(workspace)
@@ -797,10 +954,18 @@ async function runOneTrial(o: {
     KCLAW_EVAL_SESSION_DIR: o.sessionsDir,
   }
 
-  const base = { task: task.name, category: task.category, variant: combo.variant.name, trial, graderTail: "", steps: 0, mechanismEvents: {}, tokenLimit: task.tokenLimit ?? null, durationMs: 0, eventsRelPath: "" }
+  const entryName = combo.entry === "" ? "self-check" : combo.entry
+  // 函数包一层：中断信号可能在任意 await 期间落地，内联读值会被 TS 把上一
+  // 次检查的结果收窄成常量，读不到新状态。
+  const interrupted = (): boolean => o.signal?.aborted === true
+  const base = { task: task.name, category: task.category, variant: combo.variant.name, entry: entryName, trial, graderTail: "", steps: 0, mechanismEvents: {}, compactionBeforeAfter: { before: 0, after: 0 }, tokenLimit: task.tokenLimit ?? null, durationMs: 0, eventsRelPath: "" }
 
   // Setup (spec §5 step 2): runner-side, sandboxed, timeout, process-group kill.
-  const setup = await runScriptedCommand(sandbox, `${JSON.stringify(join(task.dir, "setup", "run.sh"))}`, workspace, env, o.graderTimeoutMs)
+  const setup = await runScriptedCommand(sandbox, `${JSON.stringify(join(task.dir, "setup", "run.sh"))}`, workspace, env, o.graderTimeoutMs, o.signal)
+  if (interrupted()) {
+    rmSync(workspace, { recursive: true, force: true })
+    return undefined
+  }
   if (!setup.ok) {
     return { ...base, sessionId: "", usage: undefined, verdict: "error", graderTail: setup.outputTail || `setup ${setup.timedOut ? "超时" : `退出 ${setup.exitCode}`}` }
   }
@@ -809,7 +974,11 @@ async function runOneTrial(o: {
   const created = (await o.client.request("POST", "/sessions", { workdir: workspace })) as { id: string }
   const sessionId = created.id
   void o.client.request("POST", `/sessions/${encodeURIComponent(sessionId)}/mode`, { mode: "trusted" }).catch(() => undefined)
-  const submit = await submitTrial({ client: o.client, sessionId, text: task.instruction, timeoutMs: task.timeoutSec * 1000, graceMs: o.cancelGraceMs })
+  const submit = await submitTrial({ client: o.client, sessionId, text: task.instruction, timeoutMs: task.timeoutSec * 1000, graceMs: o.cancelGraceMs, signal: o.signal })
+  if (submit.stopReason === "interrupted") {
+    rmSync(workspace, { recursive: true, force: true })
+    return undefined
+  }
 
   const metrics = collectMetrics(o.sessionsDir, sessionId, task.metricEvents)
   const durationMs = metrics.durationMs
@@ -820,6 +989,7 @@ async function runOneTrial(o: {
     usage: metrics.usage,
     steps: metrics.steps,
     mechanismEvents: metrics.mechanismEvents,
+    compactionBeforeAfter: metrics.compactionBeforeAfter,
     durationMs,
     eventsRelPath: metrics.eventsRelPath,
     graderTail: submit.error ?? "",
@@ -835,21 +1005,49 @@ async function runOneTrial(o: {
 
   // Grade (spec §4): sandboxed, timeout, process-group kill; exit 0 = pass.
   const gradeEnv = { ...env, KCLAW_EVAL_SESSION_ID: sessionId, KCLAW_EVAL_EVENTS: join(o.sessionsDir, sessionId, "events.jsonl") }
-  const grade = await runScriptedCommand(sandbox, `${JSON.stringify(join(task.dir, "tests", "run.sh"))}`, workspace, gradeEnv, o.graderTimeoutMs)
+  const grade = await runScriptedCommand(sandbox, `${JSON.stringify(join(task.dir, "tests", "run.sh"))}`, workspace, gradeEnv, o.graderTimeoutMs, o.signal)
+  if (interrupted()) {
+    rmSync(workspace, { recursive: true, force: true })
+    return undefined
+  }
   trialRecord.graderTail = grade.outputTail
   trialRecord.verdict = grade.ok ? "pass" : "fail"
   rmSync(workspace, { recursive: true, force: true })
   return trialRecord
 }
 
+/**
+ * 真实模型条目的评测 config 形状（spec §3）：`model` 从**主 home 的配置**
+ * 读该条目声明的模型名（评测 daemon 的 config 是运行器组装的，里面没有这些
+ * 条目的原始定义——把条目名当模型名填进去会让请求带着错误模型名发出去）；
+ * baseUrl/apiKey 显式写空串，端点从环境变量解析（延迟解析分支只认空串，
+ * 省略键会走 HTTP 分支、带着 undefined 的 baseUrl 构造客户端）。条目在主
+ * home 配置里不存在即停场——快速失败，不猜。
+ */
 function realEntryConfig(entries: readonly string[]): Record<string, Record<string, unknown>> {
+  if (entries.length === 0) return {}
+  const homeCfg = loadHomeConfig()
   const out: Record<string, Record<string, unknown>> = {}
   for (const name of entries) {
-    // Real entry shape (spec §3): explicit empty strings — the deferred
-    // resolution branch only recognizes baseUrl === "" (never an omitted key).
-    out[name] = { model: name, baseUrl: "", apiKey: "" }
+    const declared = homeCfg.providers.entries[name]
+    if (declared === undefined) {
+      throw new Error(`--model ${name}：主目录配置（${join(resolvePaths().home, "config.json")}）里没有这个 provider 条目`)
+    }
+    if (declared.model === undefined || declared.model === "") {
+      throw new Error(`--model ${name}：主目录配置里该条目没有声明 model，评测无法为它组装请求`)
+    }
+    out[name] = { model: declared.model, baseUrl: "", apiKey: "" }
   }
   return out
+}
+
+/** 主 home 的配置（评测运行器的真实条目来源）；读失败时给出可执行的错误。 */
+function loadHomeConfig(): KclawConfig {
+  try {
+    return loadConfig(resolvePaths())
+  } catch (error) {
+    throw new Error(`读取主目录配置失败（评测的真实模型条目从这里取）：${String(error)}`)
+  }
 }
 
 function gitHead(repoDir: string): string {
@@ -876,8 +1074,11 @@ function gitClean(repoDir: string): boolean {
 function summarize(record: EvalRunRecord): ComboSummary[] {
   const out: ComboSummary[] = []
   for (const combo of record.combos) {
-    const trials = record.trials.filter((t) => t.variant === combo.variant && (combo.entry === "self-check" ? true : t.task !== undefined))
-    const own = record.trials.filter((t) => t.variant === combo.variant && sameComboEntry(record, combo, t))
+    // 聚合维度 = 组合（变体 × 条目）：trial 自带 entry，同一变体在不同
+    // 条目下的两组运行不会混算（spec §8「聚合行按组合分列」）。
+    const own = record.trials.filter((t) => t.variant === combo.variant && t.entry === combo.entry)
+    // 错误 trial 是评测链路故障（daemon 抖动、setup/判分脚本自身崩溃），
+    // 不进通过率分母（spec §8）。
     const effective = own.filter((t) => t.verdict !== "error")
     const passed = effective.filter((t) => t.verdict === "pass")
     const mechanism: Record<string, number> = {}
@@ -889,6 +1090,8 @@ function summarize(record: EvalRunRecord): ComboSummary[] {
     let usageOut = 0
     for (const t of own) {
       for (const [k, v] of Object.entries(t.mechanismEvents)) mechanism[k] = (mechanism[k] ?? 0) + v
+      before += t.compactionBeforeAfter.before
+      after += t.compactionBeforeAfter.after
       steps += t.steps
       durationMs += t.durationMs
       if (t.usage !== undefined) {
@@ -896,10 +1099,6 @@ function summarize(record: EvalRunRecord): ComboSummary[] {
         usageOut += t.usage.outputTokens
       }
     }
-    // compactionBeforeAfter lives per trial's mechanismEvents? No — it is a
-    // separate collect; use trials' usage sums for now, before/after comes
-    // from the trials' mechanismEvents compaction counts kept in the record.
-    void trials
     out.push({
       variant: combo.variant,
       entry: combo.entry,
@@ -915,15 +1114,6 @@ function summarize(record: EvalRunRecord): ComboSummary[] {
     })
   }
   return out
-}
-
-function sameComboEntry(record: EvalRunRecord, combo: ComboRecord, trial: TrialRecord): boolean {
-  // The trial record does not store the entry; map via the combo order: trials
-  // were generated per combo in order, so fall back to variant-only matching
-  // plus the record's combos list position. Simpler and sufficient: single-entry
-  // runs (the default) have exactly one combo per variant.
-  void record
-  return trial.variant === combo.variant
 }
 
 export interface PreviousVerdicts {
@@ -969,6 +1159,7 @@ export function renderMarkdown(record: EvalRunRecord, prev: PreviousVerdicts): s
   lines.push(`- 类别：${record.kinds.map((k) => CATEGORY_ZH[k]).join("、") || "（无）"}；评测目录：${record.evalHome}（占用 ${(record.homeDiskUsageBytes / 1024 / 1024).toFixed(1)} MB）`)
   lines.push(`- 判定：过 ${record.aggregate.pass} / 失败 ${record.aggregate.fail} / 超时 ${record.aggregate.timeout} / 错误 ${record.aggregate.error}；模型用量合计 ${record.aggregate.usageIn} 入 ${record.aggregate.usageOut} 出`)
   if (record.workingTreeClean === false) lines.push(`- ⚠ 工作区不干净：同一场 trial 可能用了不同判据`)
+  if (record.abortReason !== undefined) lines.push(`- ⚠ 提前结束：${record.abortReason}`)
   lines.push("")
   lines.push(`| 题 | 变体 | trial | 判定 | 上一场 |`)
   lines.push(`|---|---|---|---|---|`)

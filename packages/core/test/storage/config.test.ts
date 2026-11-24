@@ -61,6 +61,14 @@ describe("loadConfig / saveConfig", () => {
     saveConfig(paths, cfg)
     expect(loadConfig(paths).bash.timeoutMs).toBe(1234)
   })
+  it("bash.runInBackground 默认缺省，写 false 后原样载回（评测 home 用它关掉后台进程面）", () => {
+    const paths = resolvePaths(home)
+    expect(loadConfig(paths).bash.runInBackground).toBeUndefined()
+    writeConfig({ bash: { runInBackground: false } })
+    const cfg = loadConfig(paths)
+    expect(cfg.bash.runInBackground).toBe(false)
+    expect(cfg.bash.timeoutMs).toBe(defaultConfig.bash.timeoutMs) // 其余 bash 键仍是默认
+  })
   it("defaults providers.timeoutMs to 120s and deep-merges overrides", () => {
     const paths = resolvePaths(home)
     expect(defaultConfig.providers.timeoutMs).toBe(300_000)

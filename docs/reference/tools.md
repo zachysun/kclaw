@@ -299,6 +299,8 @@ makeTool(name, risk: "safe" | "sensitive", concurrency: "parallel" | "serial", f
 
 ### bash 的后台模式与 process 工具（3 个）
 
+本组只在 daemon 创建了后台进程注册表时装配（默认创建；`config.bash.runInBackground = false` 时不创建、整组消失——评测 home 即此形态）。
+
 `bash` 增加两个可选参数：
 
 | 参数 | 类型 | 必填 | 说明 |
