@@ -19,6 +19,13 @@ export interface ProviderEntry {
   baseUrl: string
   apiKey: string
   model: string
+  /**
+   * scripted 格式的脚本文件路径（`format: "scripted"` 时必填）：绝对路径
+   * 原样，相对路径按 kclaw home 解析。默认导出一个函数，每次模型调用
+   * 收到完整请求、返回该次调用的流事件数组——评测自检的确定性通道。
+   * 文件不存在或默认导出不是函数，daemon 启动时拒绝启动（快速失败）。
+   */
+  script?: string
   /** 模型上下文窗口（token）。配置后压缩budget取 min(会话 contextTokens, 此值)；不写则不设上限。 */
   contextWindow?: number
   /** 单次回复的输出上限（token）。配置后随请求下发 max_tokens；不写则沿用供应商默认。 */

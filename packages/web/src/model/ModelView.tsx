@@ -41,12 +41,13 @@ interface ProvidersSnapshot {
   presets: ProviderPreset[]
 }
 
-const FORMAT_LABELS: Record<ApiFormat, string> = { openai: "OpenAI 格式", anthropic: "Anthropic 格式" }
+const FORMAT_LABELS: Record<ApiFormat, string> = { openai: "OpenAI 格式", anthropic: "Anthropic 格式", scripted: "脚本化" }
 
 /** Custom-form option wording (longer than the badge labels above); keys exhaust the registry ids. */
 const FORMAT_OPTIONS: Record<ApiFormat, string> = {
   openai: "OpenAI 兼容（DeepSeek/Ollama 等）",
   anthropic: "Anthropic Messages",
+  scripted: "脚本化（本机 JS 脚本，评测自检用）",
 }
 
 const entryFormat = (e: ProviderEntryView): ApiFormat => resolveFormat(e.format)

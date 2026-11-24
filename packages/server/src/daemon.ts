@@ -51,6 +51,7 @@ import {
   resolveModel,
   resolvePaths,
   resolveProviderFormat,
+  validateScriptedEntry,
   PROVIDER_WIRE_FORMATS,
   SkillEvolutionSystem,
   UsageStore,
@@ -258,6 +259,14 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
   const providerResolver = createProviderResolver(config)
   configNotifier.subscribe("providers", () => providerResolver.invalidate())
   const llmForEntry = (entryKey?: string): LlmClient => providerResolver.llm(entryKey)
+  // scripted 条目的启动即校验（spec 破例声明）：文件不存在或默认导出不是
+  // 函数，daemon 拒绝启动。评测 config 是运行器按变体声明程序生成的，静默
+  // 回退会让评测在坏配置下静默运行；快速失败、就地暴露。
+  for (const entry of Object.values(config.providers.entries)) {
+    if (entry !== undefined && resolveProviderFormat(entry) === "scripted") {
+      await validateScriptedEntry(entry.script, paths.home)
+    }
+  }
 
   // The bus is built before the store: the store's post-append callback emits
   // the session.appended bus frame (audit-page subscribers use it to refetch

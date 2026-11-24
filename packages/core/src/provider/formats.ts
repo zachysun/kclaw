@@ -16,9 +16,10 @@
  * chat-completions protocol (also what DeepSeek/Ollama speak); "anthropic" is
  * the Anthropic Messages protocol (x-api-key + anthropic-version headers,
  * with the same key also sent as Authorization: Bearer for gateways that
- * only read Bearer).
+ * only read Bearer); "scripted" answers from a local JS script instead of
+ * any HTTP endpoint — the eval self-check's deterministic channel.
  */
-export type ProviderApiFormat = "openai" | "anthropic"
+export type ProviderApiFormat = "openai" | "anthropic" | "scripted"
 
 /** Value of the mandatory anthropic-version header on every Messages API call. */
 export const ANTHROPIC_VERSION = "2023-06-01"
@@ -89,6 +90,20 @@ export const PROVIDER_WIRE_FORMATS: Readonly<Record<ProviderApiFormat, ProviderW
       path: "/messages",
       payload: { model, messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }], max_tokens: 1 },
     }),
+  },
+  // 脚本化条目：模型回应来自本机 JS 脚本，不走任何 HTTP。注册表形状对它
+  // 大多是摆设（authHeaders/endpoint 恒空、无连通性探测、无 embeddings
+  // API）；进注册表的目的有二——exhaustive Record 逼着每个消费者显式面对
+  // 这个格式而不是在 undefined 上崩（daemon 的向量路能力门 hasEmbeddings
+  // 按"无"处理，与 anthropic 同路）；Model 页与向导的格式选项从注册表派生。
+  scripted: {
+    id: "scripted",
+    authHeaders: () => ({}),
+    endpoint: () => "",
+    hasEmbeddings: false,
+    probeRequest: () => {
+      throw new Error("scripted 条目不支持连通性探测：模型回应来自本机脚本，不需要网络")
+    },
   },
 }
 
