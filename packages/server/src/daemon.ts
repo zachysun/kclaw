@@ -494,9 +494,10 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
   // get the notice run queued next, idle ones are woken. A session that has
   // since been deleted simply drops the notice. Boot adoption probes
   // journaled groups: live ones re-join the registry, dead ones deliver.
-  // bash.runInBackground = false skips the registry entirely: run-assembly
-  // only surfaces run_in_background and the process_* trio when it receives
-  // one, so eval homes (which turn it off) never create background processes.
+  // bash.runInBackground = false skips the registry entirely: the process_*
+  // trio is keyed on the registry's presence and never joins the tool list,
+  // and bash's background branch is rejected by an executor guard that runs
+  // before any process is spawned — eval homes never leave stray processes.
   const processRegistry = config.bash.runInBackground === false
     ? undefined
     : new ProcessRegistry({
@@ -506,6 +507,16 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
             makeEvent("process.started", { processId: entry.id, sessionId: entry.sessionId, command: entry.command }),
           ),
       })
+  if (processRegistry === undefined && existsSync(paths.processNotices)) {
+    // 此前以后台模式跑过的 home：journal 可能留有仍在运行的 detached 进程
+    // 与未投递通知——注册表缺席后它们脱离管理面（无 process_* 工具可查可
+    // 杀）。评测 home 每场新建不触达这里；日常 home 手工关闭此开关时警告
+    // 一行，不静默遗弃。
+    const journal = readFileSync(paths.processNotices, "utf8").trim()
+    if (journal !== "") {
+      console.error("kclaw: bash.runInBackground=false，但后台进程 journal 非空——此前的后台进程已脱离管理面，未投递通知滞留 journal")
+    }
+  }
   processRegistry?.onNotice((notice) => {
     if (notice.exitCode !== null && notice.exitCode > 0) {
       bus.emit(

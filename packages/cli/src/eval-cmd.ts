@@ -24,6 +24,7 @@ import { homedir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { parse } from "smol-toml"
 import {
+  defaultConfig,
   estimateContextTokens,
   loadConfig,
   resolvePaths,
@@ -120,6 +121,19 @@ export function loadTask(dir: string): EvalTask {
       if (RUNNER_OWNED_CONFIG_KEYS.has(key)) {
         throw new TaskLibraryError(`题目 ${name} 的变体 ${v.name} 不能覆盖 config 的 ${key} 节——模型条目、权限模式、沙箱遮蔽是运行器持有的隔离面`)
       }
+      // 变体的顶层键必须是 kclaw config 的已知节：`session` 这类拼错的节名
+      // 会被加载器原样保留、无人使用，消融就在两份相同的配置下静默跑完。
+      if (!KNOWN_CONFIG_SECTIONS.has(key)) {
+        throw new TaskLibraryError(`题目 ${name} 的变体 ${v.name} 的 config.${key} 不是 kclaw config 的节（拼写错误？）——可用的节：${[...KNOWN_CONFIG_SECTIONS].join("、")}`)
+      }
+    }
+    // bash 与 sessions 节必须是表：组装侧会深合并它们，标量值会在合并处
+    // 以 TypeError 裸崩，这里提前给可执行的报错。
+    for (const key of ["bash", "sessions"] as const) {
+      const value = (cfg as Record<string, unknown>)[key]
+      if (value !== undefined && (typeof value !== "object" || value === null || Array.isArray(value))) {
+        throw new TaskLibraryError(`题目 ${name} 的变体 ${v.name} 的 config.${key} 必须是表`)
+      }
     }
     variants.push({ name: v.name, config: cfg as Record<string, unknown> })
   }
@@ -154,6 +168,25 @@ export function loadTaskLibrary(evalsDir: string, names: readonly string[]): Map
   }
   const tasks = new Map<string, EvalTask>()
   for (const n of picked) tasks.set(n, loadTask(join(evalsDir, n)))
+  // 变体名就是组合名：组合按「变体 × 条目」展开、内层按变体名匹配题目，
+  // 同名变体必须逐键是同一份配置。多道题各自声明同名同配置的变体是合法
+  // 题库（「每道题都有 off 档」的形态），它们共享一个组合；同名不同配置
+  // 会让一道题顶着另一道题的配置运行——撞上即停场并列出涉及的题。
+  const owner = new Map<string, { task: string; config: Record<string, unknown> }>()
+  for (const task of tasks.values()) {
+    for (const variant of task.variants) {
+      const prev = owner.get(variant.name)
+      if (prev === undefined) {
+        owner.set(variant.name, { task: task.name, config: variant.config })
+        continue
+      }
+      if (stableStringify(prev.config) !== stableStringify(variant.config)) {
+        throw new TaskLibraryError(
+          `变体名 ${variant.name} 在题 ${prev.task} 与题 ${task.name} 里配置不同——变体名就是组合名，同名变体必须逐键相同（要不同的配置就起不同的名字）`,
+        )
+      }
+    }
+  }
   return tasks
 }
 
@@ -252,10 +285,16 @@ function processAlive(pid: number): boolean {
 
 export function planCombos(tasks: ReadonlyMap<string, EvalTask>, opts: { variant?: string; entries: readonly string[] }): Combo[] {
   const combos: Combo[] = []
+  // 「变体名 × 条目」去重：多道题声明同一个共享变体时只展开一个组合，
+  // 该组合的 daemon 把声明它的题依次跑完（同名同配置由 loadTaskLibrary 保证）。
+  const seen = new Set<string>()
   for (const task of tasks.values()) {
     for (const variant of task.variants) {
       if (opts.variant !== undefined && variant.name !== opts.variant) continue
       for (const entry of opts.entries.length > 0 ? opts.entries : [""]) {
+        const key = JSON.stringify([variant.name, entry])
+        if (seen.has(key)) continue
+        seen.add(key)
         combos.push({ variant, entry })
       }
     }
@@ -311,7 +350,7 @@ export function sweepOrphanHomes(root: string, retention: number, log: (line: st
   dead.sort((a, b) => b.mtimeMs - a.mtimeMs)
   for (const d of dead.slice(Math.max(0, retention))) {
     const daemon = readDaemonJson(d.home)
-    if (daemon !== undefined) {
+    if (daemon !== undefined && isDaemonOfHome(daemon.pid, d.home)) {
       try {
         process.kill(daemon.pid, "SIGTERM")
       } catch {
@@ -321,6 +360,22 @@ export function sweepOrphanHomes(root: string, retention: number, log: (line: st
     log(`清理孤儿评测目录：${d.home}（运行器 pid ${d.pid} 已退出，超出保留 ${retention} 条）`)
     rmSync(d.home, { recursive: true, force: true })
   }
+}
+
+/** pid 对应的进程是不是这个评测 home 的 daemon——比对进程命令行里的
+ *  `--home <home>`。孤儿目录可能已经放了很多天，daemon.json 里的 pid 完全
+ *  可能被系统分给别的进程，只凭 pid 就 SIGTERM 会打到无辜进程。按命令行
+ *  比对身份不依赖端口还在应答，卡死的 daemon 照样认得出来。 */
+function isDaemonOfHome(pid: number, home: string): boolean {
+  let args: string
+  try {
+    args = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" }).trim()
+  } catch (error) {
+    // ps 对不存在的 pid 退出码为 1——就是「没有这个进程」；其余失败原样抛出。
+    if ((error as { status?: number }).status === 1) return false
+    throw error
+  }
+  return args.includes(`--home ${home}`)
 }
 
 /** Assemble config.json for one combo. Readback comparison is the caller's step.
@@ -342,6 +397,10 @@ export function writeComboConfig(o: {
  *  隔离与提交通道由运行器单方面持有，出题人改这些就是改评测本身。 */
 const RUNNER_OWNED_CONFIG_KEYS: ReadonlySet<string> = new Set(["providers", "permissions", "sandbox"])
 
+/** kclaw config 的已知节（取自内置默认配置的键集）——变体 config 的顶层键
+ *  必须在其中。 */
+const KNOWN_CONFIG_SECTIONS: ReadonlySet<string> = new Set(Object.keys(defaultConfig))
+
 /** 纯组装（写文件与回读比对共用同一份意图，不两处各写一遍）。 */
 export function buildComboConfig(o: {
   taskLibraryRoot: string
@@ -360,9 +419,12 @@ export function buildComboConfig(o: {
   }
   for (const [name, entry] of Object.entries(entries)) {
     if (name === "self-check") continue
-    // Real model entries: explicit empty strings (the deferred-resolution
-    // chain only recognizes "", never an omitted key — spec §3).
-    entries[name] = { model: entry.model, baseUrl: "", apiKey: "" }
+    // Real model entries keep every behavior field the main-home entry
+    // declares (a dropped `format` would send openai-shaped requests to an
+    // anthropic endpoint); credentials become explicit empty strings (the
+    // deferred-resolution chain only recognizes "", never an omitted key —
+    // spec §3).
+    entries[name] = evalEntryShape(entry)
   }
   const config = deepMergeConfig(
     {
@@ -370,8 +432,8 @@ export function buildComboConfig(o: {
       permissions: { defaultMode: "trusted" },
       sessions,
       // 后台进程面从源头关掉（spec §5 step 3）：daemon 不建进程注册表，
-      // run-assembly 就不装配 run_in_background 与 process_* 三件套——超时
-      // 取消与停 daemon 时不存在逃过清理的遗留进程。
+      // process_* 三件套不进工具清单，bash 的后台分支由执行器守卫拒绝——
+      // 超时取消与停 daemon 时不存在逃过清理的遗留进程。
       bash: { runInBackground: false },
       // Read masks (spec §10): the task library root (criteria + reference
       // solutions) and the sensitive FILES of the eval home — a masked dir
@@ -399,13 +461,40 @@ function deepMergeConfig(base: Record<string, unknown>, override: Record<string,
   return out
 }
 
-/** Config readback comparison (spec §3): written keys must load back identical.
- *  比对用键排序后的序列化——只比内容，不比写入时的键顺序。 */
-export function readbackCompare(configPath: string, expected: Record<string, unknown>): void {
-  const loaded = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>
+/** Config readback comparison (spec §3)：经 daemon 同一个加载器读回——写入的
+ *  每个键都必须原样生效。直接读文件 JSON 只看得见写进去的字节，看不见
+ *  加载器的静默回退（越界的水线值被删字段回默认），而评测 daemon 以 stdio
+ *  ignore 启动、回退时的警告无人看见——消融会顶着默认值跑完整场，报告里
+ *  还标着变体名。经 loadConfig 读回，被加载器改写的键当场暴露。
+ *  边界：加载器对不认识的键原样保留，节内嵌套键的拼写错误不在这里暴露
+ *  ——顶层节的拼写错误由 loadTask 的已知节校验拦截。
+ *  比对是「期望 ⊆ 加载结果」的逐键断言：加载结果带全部默认值，期望只列
+ *  运行器写明意图的键；序列化按键排序，只比内容不比键顺序。 */
+export function readbackCompare(evalHome: string, expected: Record<string, unknown>): void {
+  let loaded: unknown
+  try {
+    loaded = loadConfig(resolvePaths(evalHome))
+  } catch (error) {
+    // 加载器在这里抛错 = daemon 启动时也会抛（压缩档的硬校验）。转成
+    // TaskLibraryError 是为了命令面给出干净的一行报错，错误本身原样带出。
+    throw new TaskLibraryError(`评测 config 加载失败（评测 daemon 启动时同样会失败）：${String(error)}`)
+  }
+  assertLoadedSubset(loaded, expected, [])
+}
+
+/** 期望的每个键都必须出现在加载结果里且值相等；两侧都是表时逐键下探。 */
+function assertLoadedSubset(loaded: unknown, expected: Record<string, unknown>, path: string[]): void {
+  if (!isPlainTable(loaded)) {
+    throw new TaskLibraryError(`config 回读比对失败：${path.join(".")} 写入后加载不成表（加载结果 ${stableStringify(loaded)}）`)
+  }
   for (const [key, want] of Object.entries(expected)) {
-    if (stableStringify(loaded[key]) !== stableStringify(want)) {
-      throw new Error(`config 回读比对失败：键 ${key} 写入与加载不一致（写 ${stableStringify(want)}，载 ${stableStringify(loaded[key])}）`)
+    const got = loaded[key]
+    if (isPlainTable(want)) {
+      assertLoadedSubset(got, want, [...path, key])
+    } else if (stableStringify(got) !== stableStringify(want)) {
+      throw new TaskLibraryError(
+        `config 回读比对失败：${[...path, key].join(".")} 写入 ${stableStringify(want)}，加载后生效 ${stableStringify(got)}——加载器静默改写了它（多半是越界值）`,
+      )
     }
   }
 }
@@ -415,6 +504,22 @@ function stableStringify(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`
   const entries = Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`)
   return `{${entries.join(",")}}`
+}
+
+/** 回读比对的期望值——写明组装意图的独立声明（spec §3）：sessions =
+ *  base_sessions 合变体的 sessions 子表，变体的其余 config 节原样落位，
+ *  bash 的后台进程面恒关。不变量必须放在展开之后：变体写
+ *  bash.runInBackground = true 时，写入侧（buildComboConfig）强制回 false，
+ *  期望值若先铺 false 再铺变体就会自相矛盾、合法题库当场崩场。 */
+export function readbackExpectation(baseSessions: Record<string, unknown>, variantCfg: Record<string, unknown>): Record<string, unknown> {
+  const expected: Record<string, unknown> = {
+    bash: { ...(isPlainTable(variantCfg.bash) ? variantCfg.bash : {}), runInBackground: false },
+    sessions: { ...baseSessions, ...(isPlainTable(variantCfg.sessions) ? variantCfg.sessions : {}) },
+  }
+  for (const [key, value] of Object.entries(variantCfg)) {
+    if (key !== "sessions" && key !== "bash") expected[key] = value
+  }
+  return expected
 }
 
 // ---------------------------------------------------------------------------
@@ -499,11 +604,20 @@ export function submitTrial(o: {
       try {
         ws = await openSubscribed(o.client, o.sessionId)
       } catch (error) {
+        // 中断监听器要等订阅成功才挂得上：信号落在订阅等待窗口、订阅随后
+        // 失败时，按中断结案——没跑完的 trial 不能以「错误」判定进记录。
+        if (o.signal?.aborted === true) {
+          resolvePromise({ ok: false, stopReason: "interrupted", error: "评测运行器收到中断信号" })
+          return
+        }
         resolvePromise({ ok: false, stopReason: undefined, error: `订阅会话失败：${String(error)}` })
         return
       }
       let state: RunState
       let settled = false
+      // 宽限计时器的句柄：取消帧几十毫秒就回来是常态，宽限计时器若不清，
+      // 它会把进程的退出拖满整个宽限期（默认 60 秒）。
+      let graceTimer: NodeJS.Timeout | undefined
       // SIGINT/SIGTERM (spec §9): cancel the active run (messageId only after
       // the ack defines it — an undefined one is a malformed frame) and settle
       // at once; the caller stops the yard right after.
@@ -518,6 +632,7 @@ export function submitTrial(o: {
         if (settled) return
         settled = true
         clearTimeout(timer)
+        if (graceTimer !== undefined) clearTimeout(graceTimer)
         o.signal?.removeEventListener("abort", onAbort)
         ws.close()
         resolvePromise(outcome)
@@ -550,7 +665,7 @@ export function submitTrial(o: {
           ws.send({ type: "run.cancel", sessionId: o.sessionId, messageId: state.mine })
         }
         // Bounded grace after the cancel; no frame in grace → error.
-        setTimeout(() => {
+        graceTimer = setTimeout(() => {
           if (settled) return
           settle({ ok: false, stopReason: "eval_cancel_grace", error: `取消后 ${o.graceMs}ms 内没有收到结束帧` })
         }, o.graceMs)
@@ -831,17 +946,7 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
       if (controller.signal.aborted) break
       terminal(`── 组合 ${combo.variant.name}${combo.entry === "" ? "" : ` @ ${combo.entry}`} ──`)
       writeComboConfig({ evalHome, taskLibraryRoot: evalsDir, combo, extraEntries: realEntryConfig(entries), baseSessions: lib.baseSessions })
-      // 回读比对写明意图：sessions = base_sessions 合变体的 sessions 子表，
-      // 变体的其余 config 节原样落位，bash 的后台进程面恒关。
-      const variantCfg = combo.variant.config as Record<string, unknown>
-      const expected: Record<string, unknown> = {
-        bash: { runInBackground: false, ...(isPlainTable(variantCfg.bash) ? variantCfg.bash : {}) },
-        sessions: { ...lib.baseSessions, ...(isPlainTable(variantCfg.sessions) ? variantCfg.sessions : {}) },
-      }
-      for (const [key, value] of Object.entries(variantCfg)) {
-        if (key !== "sessions" && key !== "bash") expected[key] = value
-      }
-      readbackCompare(join(evalHome, "config.json"), expected)
+      readbackCompare(evalHome, readbackExpectation(lib.baseSessions, combo.variant.config as Record<string, unknown>))
 
       const info = await ensureDaemon(evalHome)
       daemon = readDaemonJson(evalHome) ?? info.info
@@ -915,12 +1020,16 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
     return { exitCode, recordPath, reportPath }
   } catch (error) {
     // 评测链路自身的异常（daemon 在两次请求之间死掉、请求抛错……）：先把
-    // 已完成的部分落盘再向上抛——fail-fast 不变，记录不丢（spec §9）。
+    // 已完成的部分落盘再向上抛——fail-fast 不变，记录不丢（spec §9）。报告
+    // 与记录一起写：异常终止的场同样要有人能读的产物。
     record.abortReason ??= `评测链路异常终止：${String(error)}`
     record.combosSummary = summarize(record)
     record.homeDiskUsageBytes = dirSizeBytes(evalHome)
     record.finishedAt = new Date().toISOString()
-    writeRecordAtomic(reportsDir, stem, record)
+    const recordPath = writeRecordAtomic(reportsDir, stem, record)
+    const reportPath = await writeMarkdownReport(reportsDir, stem, record, loadPreviousVerdicts(reportsDir, stem))
+    terminal(`报告：${reportPath}`)
+    terminal(`记录：${recordPath}`)
     throw error
   } finally {
     process.removeListener("SIGINT", onSignal)
@@ -944,6 +1053,12 @@ async function runOneTrial(o: {
   signal?: AbortSignal
 }): Promise<TrialRecord | undefined> {
   const { task, combo, trial } = o
+  // 函数包一层：中断信号可能在任意 await 期间落地，内联读值会被 TS 把上一
+  // 次检查的结果收窄成常量，读不到新状态。
+  const interrupted = (): boolean => o.signal?.aborted === true
+  // 入口先查中断：信号落在上一个 trial 的收尾阶段时，不再为这个 trial 起
+  // workspace 与 setup 子进程。
+  if (interrupted()) return undefined
   const workspace = join(o.evalHome, "workspaces", task.name, `${combo.variant.name}@${combo.entry === "" ? "self-check" : combo.entry}-${trial}`)
   exclusiveWorkspace(workspace)
   const sandbox = createBashSandbox(o.sandboxCfg, { workspace, home: o.evalHome })
@@ -955,9 +1070,6 @@ async function runOneTrial(o: {
   }
 
   const entryName = combo.entry === "" ? "self-check" : combo.entry
-  // 函数包一层：中断信号可能在任意 await 期间落地，内联读值会被 TS 把上一
-  // 次检查的结果收窄成常量，读不到新状态。
-  const interrupted = (): boolean => o.signal?.aborted === true
   const base = { task: task.name, category: task.category, variant: combo.variant.name, entry: entryName, trial, graderTail: "", steps: 0, mechanismEvents: {}, compactionBeforeAfter: { before: 0, after: 0 }, tokenLimit: task.tokenLimit ?? null, durationMs: 0, eventsRelPath: "" }
 
   // Setup (spec §5 step 2): runner-side, sandboxed, timeout, process-group kill.
@@ -970,10 +1082,11 @@ async function runOneTrial(o: {
     return { ...base, sessionId: "", usage: undefined, verdict: "error", graderTail: setup.outputTail || `setup ${setup.timedOut ? "超时" : `退出 ${setup.exitCode}`}` }
   }
 
-  // Submit: fresh session per trial, workdir = the workspace, trusted mode.
+  // Submit: fresh session per trial, workdir = the workspace. 权限模式不单独
+  // 发请求：server 建会话时取 config 的 permissions.defaultMode，评测 config
+  // 写的就是 trusted（spec §3）。
   const created = (await o.client.request("POST", "/sessions", { workdir: workspace })) as { id: string }
   const sessionId = created.id
-  void o.client.request("POST", `/sessions/${encodeURIComponent(sessionId)}/mode`, { mode: "trusted" }).catch(() => undefined)
   const submit = await submitTrial({ client: o.client, sessionId, text: task.instruction, timeoutMs: task.timeoutSec * 1000, graceMs: o.cancelGraceMs, signal: o.signal })
   if (submit.stopReason === "interrupted") {
     rmSync(workspace, { recursive: true, force: true })
@@ -1017,28 +1130,45 @@ async function runOneTrial(o: {
 }
 
 /**
- * 真实模型条目的评测 config 形状（spec §3）：`model` 从**主 home 的配置**
- * 读该条目声明的模型名（评测 daemon 的 config 是运行器组装的，里面没有这些
- * 条目的原始定义——把条目名当模型名填进去会让请求带着错误模型名发出去）；
+ * 真实模型条目的评测 config 形状（spec §3）：条目的声明字段从**主 home 的
+ * 配置**逐项搬运——`model`（评测 daemon 的 config 是运行器组装的，里面没有
+ * 这些条目的原始定义，把条目名当模型名填进去会让请求带着错误模型名发出
+ * 去）、`format`（丢了它，anthropic 等非 openai 协议的条目会按 openai 线格式
+ * 发请求，每个 trial 都以错误告终）、`contextWindow` / `maxOutput` /
+ * `promptCache`（条目自己的行为声明，评测要对得上日常用的那个条目）。
  * baseUrl/apiKey 显式写空串，端点从环境变量解析（延迟解析分支只认空串，
- * 省略键会走 HTTP 分支、带着 undefined 的 baseUrl 构造客户端）。条目在主
- * home 配置里不存在即停场——快速失败，不猜。
+ * 省略键会走 HTTP 分支、带着 undefined 的 baseUrl 构造客户端）；真实 key
+ * 只留在进程环境里，不进评测目录。条目在主 home 配置里不存在即停场——
+ * 快速失败，不猜。
  */
-function realEntryConfig(entries: readonly string[]): Record<string, Record<string, unknown>> {
+export function realEntryConfig(entries: readonly string[]): Record<string, Record<string, unknown>> {
   if (entries.length === 0) return {}
   const homeCfg = loadHomeConfig()
   const out: Record<string, Record<string, unknown>> = {}
   for (const name of entries) {
     const declared = homeCfg.providers.entries[name]
     if (declared === undefined) {
-      throw new Error(`--model ${name}：主目录配置（${join(resolvePaths().home, "config.json")}）里没有这个 provider 条目`)
+      throw new TaskLibraryError(`--model ${name}：主目录配置（${join(resolvePaths().home, "config.json")}）里没有这个 provider 条目`)
     }
     if (declared.model === undefined || declared.model === "") {
-      throw new Error(`--model ${name}：主目录配置里该条目没有声明 model，评测无法为它组装请求`)
+      throw new TaskLibraryError(`--model ${name}：主目录配置里该条目没有声明 model，评测无法为它组装请求`)
     }
-    out[name] = { model: declared.model, baseUrl: "", apiKey: "" }
+    if (declared.format === "scripted") {
+      // 脚本路径按所在 home 解析：主 home 里的相对路径搬进评测目录就指向
+      // 不存在的文件。评测自检有自己的脚本化条目，--model 只接真实条目。
+      throw new TaskLibraryError(`--model ${name}：该条目是 scripted 格式，--model 只接受真实的模型条目（评测自检走默认的脚本化条目）`)
+    }
+    out[name] = evalEntryShape({ ...declared })
   }
   return out
+}
+
+/** 评测 config 里一个模型条目的最终形状：条目自己声明的行为字段（model、
+ *  format、contextWindow、maxOutput、promptCache）原样保留，凭据位置写空串
+ *  ——端点与 key 从进程环境解析，真实 key 不进评测目录。 */
+function evalEntryShape(declared: Record<string, unknown>): Record<string, unknown> {
+  const { apiKey: _mainHomeKey, baseUrl: _mainHomeUrl, ...behavior } = declared
+  return { ...behavior, baseUrl: "", apiKey: "" }
 }
 
 /** 主 home 的配置（评测运行器的真实条目来源）；读失败时给出可执行的错误。 */
@@ -1071,7 +1201,7 @@ function gitClean(repoDir: string): boolean {
 // Aggregation + markdown report (spec §8)
 // ---------------------------------------------------------------------------
 
-function summarize(record: EvalRunRecord): ComboSummary[] {
+export function summarize(record: EvalRunRecord): ComboSummary[] {
   const out: ComboSummary[] = []
   for (const combo of record.combos) {
     // 聚合维度 = 组合（变体 × 条目）：trial 自带 entry，同一变体在不同
@@ -1081,17 +1211,21 @@ function summarize(record: EvalRunRecord): ComboSummary[] {
     // 不进通过率分母（spec §8）。
     const effective = own.filter((t) => t.verdict !== "error")
     const passed = effective.filter((t) => t.verdict === "pass")
+    // 合计类（机制事件、压缩前后用量）记全量——错误 trial 里真实发生过的事件
+    // 仍然是事件；均值类的分子分母必须同一口径，只数有效 trial。
     const mechanism: Record<string, number> = {}
     let before = 0
     let after = 0
-    let steps = 0
-    let durationMs = 0
-    let usageIn = 0
-    let usageOut = 0
     for (const t of own) {
       for (const [k, v] of Object.entries(t.mechanismEvents)) mechanism[k] = (mechanism[k] ?? 0) + v
       before += t.compactionBeforeAfter.before
       after += t.compactionBeforeAfter.after
+    }
+    let steps = 0
+    let durationMs = 0
+    let usageIn = 0
+    let usageOut = 0
+    for (const t of effective) {
       steps += t.steps
       durationMs += t.durationMs
       if (t.usage !== undefined) {

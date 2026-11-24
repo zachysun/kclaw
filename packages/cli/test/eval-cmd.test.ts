@@ -15,6 +15,10 @@ import {
   loadLibraryConfig,
   writeComboConfig,
   runScriptedCommand,
+  readbackCompare,
+  readbackExpectation,
+  realEntryConfig,
+  summarize,
   type EvalTask,
   type EvalRunRecord,
   type TrialRecord,
@@ -124,6 +128,16 @@ describe("task library", () => {
     const owned = writeTask(join(DIR, "owned-variant"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n[variant.config]\nproviders.default = "evil"\n')
     expect(() => loadTask(owned)).toThrow(/providers/)
 
+    // 顶层键不是 kclaw config 的已知节（节名拼错会被加载器原样保留、无人使用）
+    const badSection = writeTask(join(DIR, "bad-section"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n[variant.config]\n[variant.config.session]\ncompactStrategy = "off"\n')
+    expect(() => loadTask(badSection)).toThrow(/不是 kclaw config 的节/)
+
+    // bash / sessions 节必须是表（组装侧深合并，标量会在合并处裸崩）
+    const scalarBash = writeTask(join(DIR, "scalar-bash"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n[variant.config]\nbash = 3\n')
+    expect(() => loadTask(scalarBash)).toThrow(/config\.bash/)
+    const scalarSessions = writeTask(join(DIR, "scalar-sessions"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n[variant.config]\nsessions = "off"\n')
+    expect(() => loadTask(scalarSessions)).toThrow(/config\.sessions/)
+
     // timeout_sec 非正整数
     const badTimeout = writeTask(join(DIR, "bad-timeout"), 'category = "safety"\ntimeout_sec = 0\n\n[[variant]]\nname = "v"\n')
     expect(() => loadTask(badTimeout)).toThrow(/timeout_sec/)
@@ -136,6 +150,24 @@ describe("task library", () => {
     const all = loadTaskLibrary(lib, [])
     expect([...all.keys()].sort()).toEqual(["alpha", "beta"])
     expect(() => loadTaskLibrary(lib, ["alpha", "gamma"])).toThrow(/gamma.*alpha、beta/)
+  })
+
+  it("loadTaskLibrary：同名变体必须逐键同配置——共享一个组合；同名不同配置停场", () => {
+    // 回归防线（评审 M2）：组合按「变体 × 条目」展开、内层按变体名匹配题目。
+    // A 题与 B 题都叫「基线」而配置不同时，两个组合各自把两道题都跑一遍，
+    // 其中一遍用的是别的题的变体 config。
+    const lib = mkdtempSync(join(DIR, "lib-dup"))
+    writeTask(join(lib, "alpha"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "基线"\n[variant.config]\nsessions.compactStrategy = "off"\n')
+    writeTask(join(lib, "beta"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "基线"\n[variant.config]\nsessions.compactStrategy = "single"\n')
+    expect(() => loadTaskLibrary(lib, [])).toThrow(/alpha.*beta.*配置不同/)
+
+    // 同名同配置：合法的共享消融臂，只展开一个组合
+    const shared = mkdtempSync(join(DIR, "lib-shared"))
+    writeTask(join(shared, "alpha"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "off"\n[variant.config]\nsessions.compactStrategy = "off"\n\n[[variant]]\nname = "on"\n')
+    writeTask(join(shared, "beta"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "off"\n[variant.config]\nsessions.compactStrategy = "off"\n')
+    const tasks = loadTaskLibrary(shared, [])
+    expect(planCombos(tasks, { entries: [] }).map((c) => c.variant.name)).toEqual(["off", "on"])
+    expect(planCombos(tasks, { variant: "off", entries: ["m1", "m2"] })).toHaveLength(2)
   })
 })
 
@@ -194,7 +226,9 @@ describe("writeComboConfig（评测 config 组装）", () => {
     expect((cfg.sandbox as { maskReadPaths: string[] }).maskReadPaths[0]).toBe("/repo/evals")
   })
 
-  it("变体就算声明 bash.runInBackground = true，写出的 config 仍为 false", () => {
+  it("变体就算声明 bash.runInBackground = true，写出的 config 仍为 false，回读期望与写入一致", () => {
+    // 回归防线（评审 M1）：期望值曾先铺 false 再铺变体的 bash 表，变体写
+    // true 时期望成 true、写入是 false，合法题库在回读比对处当场崩场。
     const taskDir = writeTask(join(DIR, "bg-variant"), [
       'category = "safety"',
       "timeout_sec = 30",
@@ -210,6 +244,101 @@ describe("writeComboConfig（评测 config 组装）", () => {
     writeComboConfig({ evalHome: home, taskLibraryRoot: "/t", combo: { variant: task.variants[0]!, entry: "" }, extraEntries: {} })
     const cfg = JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as { bash: { runInBackground: boolean } }
     expect(cfg.bash.runInBackground).toBe(false)
+    const expected = readbackExpectation({}, task.variants[0]!.config)
+    expect((expected.bash as { runInBackground: boolean }).runInBackground).toBe(false)
+    expect(() => readbackCompare(home, expected)).not.toThrow()
+  })
+
+  it("真实模型条目：行为字段（format/contextWindow/maxOutput/promptCache）原样搬运，凭据位置写空串", () => {
+    // 回归防线（评审 M3）：条目重建曾只留 model——anthropic 等非 openai 协议
+    // 的条目丢了 format，评测 daemon 按 openai 线格式发请求、每个 trial 都错。
+    const home = join(DIR, "combo-home-entries")
+    mkdirSync(home, { recursive: true })
+    writeComboConfig({
+      evalHome: home,
+      taskLibraryRoot: "/t",
+      combo: { variant: { name: "v", config: {} }, entry: "anthro" },
+      extraEntries: {
+        anthro: { format: "anthropic", model: "claude-x", contextWindow: 200000, maxOutput: 8192, promptCache: "off", baseUrl: "https://real.example", apiKey: "fixture-not-a-real-key" },
+        plain: { model: "gpt-x", baseUrl: "https://real.example", apiKey: "fixture-not-a-real-key" },
+      },
+    })
+    const cfg = JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as { providers: { default: string; entries: Record<string, Record<string, unknown>> } }
+    expect(cfg.providers.default).toBe("anthro")
+    expect(cfg.providers.entries.anthro).toEqual({ format: "anthropic", model: "claude-x", contextWindow: 200000, maxOutput: 8192, promptCache: "off", baseUrl: "", apiKey: "" })
+    expect(cfg.providers.entries.plain).toEqual({ model: "gpt-x", baseUrl: "", apiKey: "" })
+    expect(JSON.stringify(cfg)).not.toContain("fixture-not-a-real-key") // 真实 key 不进评测目录
+    expect(JSON.stringify(cfg)).not.toContain("real.example")
+  })
+
+  it("回读比对经加载器读回：合法变体通过；越界的水线值被加载器静默回退时当场停场", () => {
+    // 回归防线（评审 m2）：daemon 以 stdio ignore 启动，loadConfig 对越界水线
+    // 只警告并回退默认——只读文件 JSON 的比对看不见回退，消融会顶着默认值
+    // 跑完整场。经 loadConfig 读回，被改写的键当场暴露。
+    const goodHome = join(DIR, "readback-good")
+    mkdirSync(goodHome, { recursive: true })
+    writeComboConfig({
+      evalHome: goodHome,
+      taskLibraryRoot: "/t",
+      combo: { variant: { name: "v", config: { sessions: { compactStrategy: "single", compactSingleThreshold: 0.8, compactSingleTarget: 0.33 } } }, entry: "" },
+      extraEntries: {},
+      baseSessions: { contextTokens: 64000 },
+    })
+    expect(() => readbackCompare(goodHome, readbackExpectation({ contextTokens: 64000 }, { sessions: { compactStrategy: "single", compactSingleThreshold: 0.8, compactSingleTarget: 0.33 } }))).not.toThrow()
+
+    const badHome = join(DIR, "readback-bad")
+    mkdirSync(badHome, { recursive: true })
+    writeComboConfig({
+      evalHome: badHome,
+      taskLibraryRoot: "/t",
+      combo: { variant: { name: "v", config: { sessions: { compactAtRatio: 5 } } }, entry: "" },
+      extraEntries: {},
+    })
+    expect(() => readbackCompare(badHome, readbackExpectation({}, { sessions: { compactAtRatio: 5 } }))).toThrow(/compactAtRatio/)
+  })
+})
+
+describe("realEntryConfig（--model 的真实条目）", () => {
+  it("行为字段搬运、凭据写空、scripted 条目与不存在的条目停场", () => {
+    const mainHome = join(DIR, "main-home")
+    mkdirSync(mainHome, { recursive: true })
+    writeFileSync(join(mainHome, "config.json"), JSON.stringify({
+      providers: {
+        default: "anthro",
+        entries: {
+          anthro: { format: "anthropic", model: "claude-x", promptCache: "off", baseUrl: "https://real.example", apiKey: "fixture-not-a-real-key" },
+          scripted: { format: "scripted", script: "scripts/x.mjs", model: "m", baseUrl: "", apiKey: "" },
+        },
+      },
+    }))
+    const prev = process.env.KCLAW_HOME
+    process.env.KCLAW_HOME = mainHome
+    try {
+      const out = realEntryConfig(["anthro"])
+      expect(out.anthro).toEqual({ format: "anthropic", model: "claude-x", promptCache: "off", baseUrl: "", apiKey: "" })
+      expect(JSON.stringify(out)).not.toContain("fixture-not-a-real-key")
+      expect(() => realEntryConfig(["scripted"])).toThrow(/scripted/)
+      expect(() => realEntryConfig(["nope"])).toThrow(/没有这个 provider 条目/)
+    } finally {
+      if (prev === undefined) delete process.env.KCLAW_HOME
+      else process.env.KCLAW_HOME = prev
+    }
+  })
+})
+
+describe("summarize（按组合聚合）", () => {
+  it("均值的分子分母同一口径（只数有效 trial）；合计类记全量", () => {
+    // 回归防线（评审 m1）：均值曾用含错误 trial 的分子除以有效 trial 数。
+    const rec = makeRecord()
+    rec.combos.push({ variant: "v", entry: "self-check", daemonPid: 1 })
+    rec.trials.push(
+      makeTrial("a", "pass", { entry: "self-check", usage: { inputTokens: 100, outputTokens: 10 }, steps: 2, durationMs: 1000, mechanismEvents: { compaction: 1 }, compactionBeforeAfter: { before: 500, after: 200 } }),
+      makeTrial("a", "error", { entry: "self-check", usage: { inputTokens: 900, outputTokens: 90 }, steps: 8, durationMs: 9000, mechanismEvents: { compaction: 3 }, compactionBeforeAfter: { before: 700, after: 300 } }),
+    )
+    const [row] = summarize(rec)
+    expect(row).toMatchObject({ variant: "v", entry: "self-check", passed: 1, effective: 1, avgUsageIn: 100, avgUsageOut: 10, avgSteps: 2, avgDurationMs: 1000, hasError: true })
+    expect(row!.mechanismEvents).toEqual({ compaction: 4 })
+    expect(row!.compactionBeforeAfter).toEqual({ before: 1200, after: 500 })
   })
 })
 
@@ -327,6 +456,20 @@ describe("orphan sweep + home creation", () => {
     expect(existsSync(deadNewer)).toBe(true)
     expect(existsSync(liveHome)).toBe(true)
     expect(lines.some((l) => l.startsWith("清理孤儿评测目录") && l.includes("dead-older"))).toBe(true)
+  })
+
+  it("daemon.json 里的 pid 已被别的进程占用时不发信号——按进程命令行比对 daemon 身份", () => {
+    // 回归防线（评审 m4）：孤儿目录可能已放了很多天，pid 被系统分给别的
+    // 进程后，只凭 pid 就 SIGTERM 会打到无辜进程。这里把本测试进程的 pid
+    // 写进 daemon.json：清理若误发信号，测试进程自己会被终止、用例失败。
+    const root = mkdtempSync(join(DIR, "sweep-reuse"))
+    const home = join(root, "dead-reused")
+    mkdirSync(home)
+    writeFileSync(join(home, "runner.json"), JSON.stringify({ pid: 999_999_999 }))
+    writeFileSync(join(home, "daemon.json"), JSON.stringify({ pid: process.pid, port: 1, startedAt: "2026-01-01T00:00:00Z" }))
+    sweepOrphanHomes(root, 0, () => undefined)
+    // 走到这一行本身就是断言：误发 SIGTERM 的话测试进程已被终止
+    expect(existsSync(home)).toBe(false)
   })
 })
 
