@@ -57,6 +57,32 @@ describe("seatbeltProfile", () => {
     const def = seatbeltProfile({ workspace: "/w", home: "/h", writeRoots: [], tmpDirs: [] })
     expect(def).toContain("(allow network*)")
   })
+
+  it("maskRead: 遮蔽路径的读 deny 位于宽读放行之前；遮蔽目录不得包含 workspace", () => {
+    const p = seatbeltProfile({
+      workspace: "/Users/u/ws",
+      home: "/Users/u",
+      writeRoots: [],
+      tmpDirs: ["/private/tmp"],
+      maskRead: ["/repo/evals", "/Users/u/.kclaw-eval/token"],
+    })
+    // 锚定宽读放行行（避免 indexOf 命中其它 allow file-read* 行）
+    const broad = p.indexOf("\n(allow file-read*)")
+    expect(broad).toBeGreaterThan(-1)
+    for (const m of ["/repo/evals", "/Users/u/.kclaw-eval/token"]) {
+      const denyIdx = p.indexOf(`deny file-read* (subpath "${m}")`)
+      expect(denyIdx).toBeGreaterThan(-1)
+      expect(denyIdx).toBeLessThan(broad)
+    }
+    // Seatbelt 的 deny 优先于 allow（实测），遮蔽父目录救不回子路径——
+    // profile 因此不生成任何 workspace 放行行，约束由调用方保证：
+    // 遮蔽目录不得包含 workspace（评测遮蔽题库根与 home 里的敏感文件）
+    expect(p).not.toContain('allow file-read* (subpath')
+    // 不给 maskRead 时不应出现遮蔽 deny（零行为变化）
+    const plain = seatbeltProfile({ workspace: "/w", home: "/h", writeRoots: [], tmpDirs: [] })
+    expect(plain).not.toContain('deny file-read* (subpath "/w")')
+    expect(plain).not.toContain('allow file-read* (subpath')
+  })
 })
 
 describe("bwrapArgs", () => {
@@ -85,6 +111,31 @@ describe("bwrapArgs", () => {
       rmSync(ws, { recursive: true, force: true })
       rmSync(home, { recursive: true, force: true })
       rmSync(extra, { recursive: true, force: true })
+    }
+  })
+
+  it("maskRead: 目录遮蔽挂空 tmpfs、文件遮蔽用 /dev/null 覆盖，均在 workspace bind 之前", () => {
+    const ws = realpathSync(mkdtempSync(join(tmpdir(), "kclaw-bwrap-ws-")))
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "kclaw-bwrap-home-")))
+    const maskDir = realpathSync(mkdtempSync(join(tmpdir(), "kclaw-bwrap-mask-")))
+    const maskFile = join(maskDir, "token")
+    writeFileSync(maskFile, "credential")
+    try {
+      const args = bwrapArgs({ workspace: ws, home, writeRoots: [], command: "true", maskRead: [maskDir, maskFile] })
+      const s = args.join(" ")
+      // 目录 → 空 tmpfs；单个文件 → /dev/null 覆盖（--tmpfs 只能挂目录）
+      expect(s).toContain(`--tmpfs ${maskDir}`)
+      expect(s).toContain(`--ro-bind /dev/null ${maskFile}`)
+      // 遮蔽挂载先于 workspace bind
+      expect(s.indexOf(`--tmpfs ${maskDir}`)).toBeLessThan(s.indexOf(`--bind ${ws} ${ws}`))
+      // 不给 maskRead 时零新增参数（三个既有 tmpfs：.kclaw、/tmp、/var/tmp）
+      const plain = bwrapArgs({ workspace: ws, home, writeRoots: [], command: "true" })
+      expect(plain.filter((a) => a === "--tmpfs").length).toBe(3)
+      expect(plain).not.toContain("/dev/null")
+    } finally {
+      rmSync(ws, { recursive: true, force: true })
+      rmSync(home, { recursive: true, force: true })
+      rmSync(maskDir, { recursive: true, force: true })
     }
   })
 })
@@ -217,6 +268,50 @@ describe("macOS seatbelt smoke", { skip: !isMac }, () => {
     } finally {
       rmSync(ws, { recursive: true, force: true })
       rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it("maskReadPaths: 题库目录与敏感文件读不到，workspace 不在遮蔽之下照常读写（评测布局）", async () => {
+    // 评测布局：workspace 与敏感文件同在评测 home 下，但只遮蔽文件——
+    // 遮蔽目录不得包含 workspace（Seatbelt 的 deny 优先于 allow）
+    const home = fakeHome()
+    const evalHome = mkdtempSync(join(tmpdir(), "kclaw-eval-mask-"))
+    const repo = mkdtempSync(join(tmpdir(), "kclaw-eval-repo-"))
+    const ws = join(evalHome, "workspaces", "task-1")
+    mkdirSync(ws, { recursive: true })
+    mkdirSync(join(repo, "evals", "task", "solution"), { recursive: true })
+    writeFileSync(join(repo, "evals", "task", "solution", "answer.txt"), "reference-solution")
+    writeFileSync(join(evalHome, "token"), "eval-access-token")
+    writeFileSync(join(evalHome, "harmless.txt"), "fine-to-read")
+    writeFileSync(join(ws, "present.txt"), "readable")
+    try {
+      const sb = createBashSandbox(
+        { enabled: true, writeRoots: [], maskReadPaths: [join(repo, "evals"), join(evalHome, "token")] },
+        { workspace: ws, home, tmpDirs: ["/private/tmp"] },
+      )
+      expect(sb.available).toBe(true)
+
+      // 题库根（判据与参考解所在）读不到
+      const solution = await runIn(sb, `cat ${join(repo, "evals", "task", "solution", "answer.txt")}`, ws)
+      expect(solution.status).not.toBe(0)
+
+      // 访问凭证读不到
+      const secret = await runIn(sb, `cat ${join(evalHome, "token")}`, ws)
+      expect(secret.status).not.toBe(0)
+
+      // 同目录的非遮蔽文件照常可读；workspace 照常可读写
+      const fine = await runIn(sb, `cat ${join(evalHome, "harmless.txt")}`, ws)
+      expect(fine.status).toBe(0)
+      const self = await runIn(sb, `cat ${join(ws, "present.txt")}`, ws)
+      expect(self.status).toBe(0)
+      expect(self.output).toContain("readable")
+      const w = await runIn(sb, `echo x > ${join(ws, "out.txt")}`, ws)
+      expect(w.status).toBe(0)
+      expect(existsSync(join(ws, "out.txt"))).toBe(true)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+      rmSync(evalHome, { recursive: true, force: true })
+      rmSync(repo, { recursive: true, force: true })
     }
   })
 })

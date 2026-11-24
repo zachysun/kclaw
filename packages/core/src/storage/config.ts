@@ -50,6 +50,13 @@ export interface SandboxConfig {
    * bash 子进程，不受此开关影响。
    */
   network?: "allow" | "deny"
+  /**
+   * 读遮蔽路径列表：bash 子进程读不到这些目录（Seatbelt 在宽读放行前插
+   * deny、bwrap 对应路径挂空 tmpfs）。评测专用——评测 daemon 的 config 写入
+   * 题库根与评测 home，让被测模型读不到判据、参考解与访问凭证；日常
+   * config 不设置。workspace 位于遮蔽目录之下时，profile 会显式放行它。
+   */
+  maskReadPaths?: string[]
 }
 
 export interface KclawConfig {
