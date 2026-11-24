@@ -12,12 +12,12 @@ export type HookPosition =
   | "llm-before" | "llm-after" | "llm-retry"
   | "tool-before" | "tool-after"
   | "turn-boundary"
-  | "compaction-check" | "overflow-rescue" | "compaction-after"
+  | "compaction-check" | "pre-request" | "overflow-rescue" | "compaction-after"
   | "think-after"
   | "system-before" | "system-after"
 ```
 
-## HookPosition（14 个）
+## HookPosition（15 个）
 
 位置的封闭联合，即 run 时间线上全部命名挂载点：
 
@@ -32,6 +32,7 @@ export type HookPosition =
 | `tool-after` | `{ toolCall, result }` | — | 观察位 |
 | `turn-boundary` | `{}` | `Message[]` | 注入位：迭代边界 |
 | `compaction-check` | `{}` | `ActiveSummary \| null` | 内置独占决策位：中途压缩 |
+| `pre-request` | `{}` | `ActiveSummary \| null` | 内置独占决策位：每次组装模型请求前（含首次请求）——single 压缩档的同步检查位（ADR-0005） |
 | `overflow-rescue` | `{ error }` | `ActiveSummary \| null` | 内置独占决策位：溢出急救 |
 | `compaction-after` | `{ phase, result }` | — | 观察位：压缩结果 |
 | `think-after` | `{ block }` | — | 观察位：思考块完成 |
@@ -50,12 +51,13 @@ order = 同位置内的执行次序（升序）：
 | `skill-wrap` | llm-before | 10 | skip | 技能与 @ 文件调用的隐式包装（只改模型视图） |
 | `retry-notify` | llm-retry | 10 | skip | provider 重试转 llm.failed 事件 |
 | `steering-drain` | turn-boundary | 10 | fatal | 取走队列引导缓冲并注入对话 |
-| `background-precompact` | compaction-check | 5 | skip | 预压线触发后台压缩（不限时） |
-| `mid-run-panic` | compaction-check | 10 | skip | 红线阈值的迭代边界压缩判定（不限时） |
-| `overflow-emergency` | overflow-rescue | 10 | skip | 溢出急救压缩，换视图整次重发（不限时） |
+| `background-precompact` | compaction-check | 5 | skip | 预压线触发后台压缩（不限时；single/off 档不触发） |
+| `mid-run-panic` | compaction-check | 10 | skip | 红线阈值的迭代边界压缩判定（不限时；single/off 档不触发） |
+| `single-precompact` | pre-request | 10 | skip | single 压缩档的同步检查位：每次组装请求前（含首次）按单阈值判定（不限时；仅 compactStrategy 为 "single" 时生效） |
+| `overflow-emergency` | overflow-rescue | 10 | skip | 溢出急救压缩，换视图整次重发（不限时；off 档也关闭） |
 | `usage-ledger` | run-after | 10 | skip | 记录本次 run 的 token 用量 |
 | `manual-compact-flush` | run-after | 15 | skip | 执行运行忙时排队的 /compact（不限时） |
-| `post-run-compaction` | run-after | 20 | skip | 黄线阈值的收尾压缩（不限时） |
+| `post-run-compaction` | run-after | 20 | skip | 黄线阈值的收尾压缩（不限时；single/off 档不触发） |
 | `follow-check` | run-after | 30 | skip | 排一个记忆空闲检查 |
 | `skill-follow-check` | run-after | 40 | skip | 技能进化的零成本粗查：卷入技能才排提炼空闲检查（未启用即跳过） |
 | `system-materials` | system-before | 10 | skip | 收集认知与技能清单两个提示词段（live 段） |

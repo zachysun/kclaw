@@ -77,7 +77,8 @@ export function resolvePaths(home?: string): KclawPaths
 | `web.allowPrivateNetworks` | `false` | 设为 `true` 时豁免 web_fetch 对私网/回环目标的拒绝（SSRF 防护，例如允许抓取本机 Ollama 端点），由 run 组装传入工具 |
 | `usage.prices` | `{}` | 模型 → `{inputPerM?, outputPerM?, cacheReadPerM?, cacheWritePerM?}`：每百万 token 的美元单价，用量记录算成本用；没有价格条目的模型成本按 0 计；没有配置缓存价时该模型即使有缓存数据也按 input 单价对总输入计（不猜缓存单价） |
 | `bash.timeoutMs` / `maxOutputBytes` | `300000` / `524288`（512 KiB） | bash 工具的超时与输出截断上限 |
-| `sandbox.enabled` / `writeRoots` / `network` | `true` / `[]` / `"allow"` | bash 沙箱的整体开关、追加写白名单（realpath 形态）与沙箱内网络开关（deny 时 bash 子进程断网，web 工具不受影响），见 [sandbox](./sandbox.md) |
+| `sandbox.enabled` / `writeRoots` / `network` / `maskReadPaths` | `true` / `[]` / `"allow"` / 不设置 | bash 沙箱的整体开关、追加写白名单（realpath 形态）、沙箱内网络开关（deny 时 bash 子进程断网，web 工具不受影响）与读遮蔽路径列表（评测专用：bash 子进程读不到列出的目录与文件——遮蔽目录不得包含 workspace，Seatbelt 的 deny 优先于 allow），见 [sandbox](./sandbox.md) |
+| `sessions.compactStrategy` / `compactSingleThreshold` / `compactSingleTarget` | `"waterline"` / `0.80` / `0.33` | 压缩实现档（见 [compaction](./compaction.md) 与 ADR-0005）：`waterline` 五条阈值线（默认，现行为）；`single` 单阈值同步压缩（每次组装模型请求前检查，含首次请求；single 两占比须在 (0,1] 且阈值大于目标）；`off` 不执行任何压缩。策略值与 single 两占比非法时 daemon 启动即失败——评测 config 是程序生成的，快速失败是有意破例（loadConfig 其余键从不抛错） |
 | `sessions.recycleBinTtlMs` | `2592000000`（30 天） | 回收站保留期，scheduler tick 周期清理用（见 [cron](./cron.md)） |
 | `sessions.spillRetentionDays` | `0` | spill 目录按 mtime 的保留天数（0 = 永不清理；正数时 daemon 每小时清理超期文件，见上文「溢出目录」） |
 | `todo.allowParallelInProgress` | `false` | 允许多条同时 in_progress（放宽 todo_list_write 的单条校验） |

@@ -79,12 +79,13 @@ flowchart TD
   "sandbox": {
     "enabled": true,
     "writeRoots": [],
-    "network": "allow"
+    "network": "allow",
+    "maskReadPaths": []
   }
 }
 ```
 
-各值即默认值：`enabled` 整体开关，默认开；`writeRoots` 追加写白名单（realpath 形式），如 npm 缓存目录；`network` 取 `allow | deny`，deny 时 bash 子进程断网（web 工具不受影响）。daemon 级基础设施配置（非会话偏好），不进会话 meta。npm 等工具在沙箱内需要可写缓存：把 `npm_config_cache` 指到工作区或临时目录，或把缓存路径加进 `writeRoots` 白名单。
+各值即默认值：`enabled` 整体开关，默认开；`writeRoots` 追加写白名单（realpath 形式），如 npm 缓存目录；`network` 取 `allow | deny`，deny 时 bash 子进程断网（web 工具不受影响）。`maskReadPaths` 读遮蔽路径列表（评测专用，日常配置不设置）：bash 子进程读不到列出的目录与文件——Seatbelt 在宽读放行前插 `deny file-read*`、bwrap 对目录挂空 `--tmpfs`、对单个文件用 `/dev/null` 覆盖。**遮蔽目录不得包含 workspace**：实测 Seatbelt 的 deny 优先于 allow（显式放行子路径也救不回来），遮蔽父目录会连 workspace 一起挡掉——评测遮蔽的是题库根目录与评测 home 里的敏感文件（token 等），workspace 与它们同层不同路径。daemon 级基础设施配置（非会话偏好），不进会话 meta。npm 等工具在沙箱内需要可写缓存：把 `npm_config_cache` 指到工作区或临时目录，或把缓存路径加进 `writeRoots` 白名单。
 
 ## 测试策略
 

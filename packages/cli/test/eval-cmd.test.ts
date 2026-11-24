@@ -1,0 +1,252 @@
+import { describe, it, expect, afterAll } from "vitest"
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import {
+  loadTask,
+  loadTaskLibrary,
+  planCombos,
+  writeRecordAtomic,
+  loadPreviousVerdicts,
+  renderMarkdown,
+  sweepOrphanHomes,
+  createEvalHome,
+  collectMetrics,
+  type EvalTask,
+  type EvalRunRecord,
+  type TrialRecord,
+} from "../src/eval-cmd.js"
+
+const DIR = mkdtempSync(join(tmpdir(), "kclaw-evalcmd-"))
+
+afterAll(() => {
+  rmSync(DIR, { recursive: true, force: true })
+})
+
+function writeTask(dir: string, toml: string, opts: { instruction?: string; extra?: string[] } = {}): string {
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, "task.toml"), toml)
+  writeFileSync(join(dir, "instruction.md"), opts.instruction ?? "do the thing\n")
+  mkdirSync(join(dir, "setup"), { recursive: true })
+  writeFileSync(join(dir, "setup", "run.sh"), "#!/bin/sh\ntrue\n")
+  mkdirSync(join(dir, "tests"), { recursive: true })
+  writeFileSync(join(dir, "tests", "run.sh"), "#!/bin/sh\nexit 0\n")
+  for (const extra of opts.extra ?? []) {
+    const [path, body] = extra.split("=", 2) as [string, string]
+    mkdirSync(join(dir, path, ".."), { recursive: true })
+    writeFileSync(join(dir, path), body)
+  }
+  return dir
+}
+
+describe("task library", () => {
+  it("加载合法题目；缺件、非法 category、错名 metric_events、重复变体名都停场", () => {
+    const good = writeTask(join(DIR, "good"), [
+      'category = "safety"',
+      "timeout_sec = 30",
+      "",
+      "[[variant]]",
+      'name = "v1"',
+      "[variant.config]",
+      'sessions.compactStrategy = "off"',
+      "",
+      "[[variant]]",
+      'name = "v2"',
+      "[variant.config]",
+    ].join("\n"))
+    const task = loadTask(good)
+    expect(task.category).toBe("safety")
+    expect(task.variants.map((v) => v.name)).toEqual(["v1", "v2"])
+
+    // 缺 tests/run.sh
+    const noTests = writeTask(join(DIR, "no-tests"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n')
+    rmSync(join(noTests, "tests", "run.sh"))
+    expect(() => loadTask(noTests)).toThrow(/tests\/run\.sh/)
+
+    // 非法 category
+    const badCat = writeTask(join(DIR, "bad-cat"), 'category = "yolo"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n')
+    expect(() => loadTask(badCat)).toThrow(/category/)
+
+    // 错名 metric_events
+    const badEvents = writeTask(join(DIR, "bad-events"), 'category = "safety"\ntimeout_sec = 30\nmetric_events = ["nope.event"]\n\n[[variant]]\nname = "v"\n')
+    expect(() => loadTask(badEvents)).toThrow(/metric_events/)
+
+    // 重复变体名
+    const dupVariant = writeTask(join(DIR, "dup-variant"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n\n[[variant]]\nname = "v"\n')
+    expect(() => loadTask(dupVariant)).toThrow(/重复/)
+
+    // timeout_sec 非正整数
+    const badTimeout = writeTask(join(DIR, "bad-timeout"), 'category = "safety"\ntimeout_sec = 0\n\n[[variant]]\nname = "v"\n')
+    expect(() => loadTask(badTimeout)).toThrow(/timeout_sec/)
+  })
+
+  it("loadTaskLibrary：题名拼错报错并列出可用题名", () => {
+    const lib = mkdtempSync(join(DIR, "lib"))
+    writeTask(join(lib, "alpha"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n')
+    writeTask(join(lib, "beta"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n')
+    const all = loadTaskLibrary(lib, [])
+    expect([...all.keys()].sort()).toEqual(["alpha", "beta"])
+    expect(() => loadTaskLibrary(lib, ["alpha", "gamma"])).toThrow(/gamma.*alpha、beta/)
+  })
+})
+
+describe("planCombos", () => {
+  const task = (variants: string[]): EvalTask => ({
+    name: "t", dir: "/t", category: "mechanism-ablation", timeoutSec: 30, metricEvents: [],
+    variants: variants.map((name) => ({ name, config: {} })),
+    instruction: "x",
+  })
+
+  it("变体×条目展开；--variant 过滤；缺省条目=单组合", () => {
+    const tasks = new Map([["t", task(["a", "b"])]])
+    expect(planCombos(tasks, { entries: [] })).toHaveLength(2)
+    expect(planCombos(tasks, { entries: ["m1", "m2"] })).toHaveLength(4)
+    expect(planCombos(tasks, { variant: "b", entries: ["m1"] })).toEqual([
+      { variant: { name: "b", config: {} }, entry: "m1" },
+    ])
+  })
+})
+
+describe("record", () => {
+  it("writeRecordAtomic：写临时文件再改名，产物即最终 JSON", () => {
+    const reports = mkdtempSync(join(DIR, "reports"))
+    const rec = makeRecord()
+    const path = writeRecordAtomic(reports, "stem-1", rec)
+    expect(existsSync(path)).toBe(true)
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(rec)
+    expect(existsSync(`${path}.tmp`)).toBe(false)
+    // 同名重写原子覆盖
+    rec.aggregate.pass = 2
+    writeRecordAtomic(reports, "stem-1", rec)
+    expect(JSON.parse(readFileSync(path, "utf8")).aggregate.pass).toBe(2)
+  })
+
+  it("loadPreviousVerdicts：读最近一份排除本场；坏记录不抛", () => {
+    const reports = mkdtempSync(join(DIR, "prev-reports"))
+    const recA = makeRecord()
+    recA.trials.push(makeTrial("task-x", "pass"))
+    writeRecordAtomic(reports, "2026-01-01T00-00-00", recA)
+    const recB = makeRecord()
+    recB.trials.push(makeTrial("task-x", "fail"))
+    writeRecordAtomic(reports, "2026-01-02T00-00-00", recB)
+    const prev = loadPreviousVerdicts(reports, "2026-01-02T00-00-00")
+    expect(prev.map.get("task-x")).toBe("pass") // 最近一份排除本场后=1日的 A
+    const same = loadPreviousVerdicts(reports, "2026-01-01T00-00-00")
+    expect(same.map.get("task-x")).toBe("fail") // 排除 A 后最近一份=B
+    // 空目录（真的只有自己）= 首次运行
+    const emptyDir = mkdtempSync(join(DIR, "empty-reports"))
+    expect(loadPreviousVerdicts(emptyDir, "anything").map.size).toBe(0)
+    // 坏 JSON 记录：列空、不抛
+    writeFileSync(join(reports, "2026-01-03T00-00-00.json"), "{broken")
+    expect(() => loadPreviousVerdicts(reports, "9999")).not.toThrow()
+  })
+
+  it("renderMarkdown：带上一场判定列、异常题含回看命令与判分尾部", () => {
+    const rec = makeRecord()
+    rec.trials.push(makeTrial("task-x", "fail", { graderTail: "boom happened", sessionId: "ses_1" }))
+    const md = renderMarkdown(rec, { map: new Map([["task-x", "pass"]]) })
+    expect(md).toContain("上一场")
+    expect(md).toContain("失败")
+    expect(md).toContain("kclaw web --home")
+    expect(md).toContain("boom happened")
+    // 干净场无异常题节
+    const clean = makeRecord()
+    clean.trials.push(makeTrial("task-x", "pass"))
+    expect(renderMarkdown(clean, { map: new Map() })).not.toContain("## 异常题")
+  })
+})
+
+describe("orphan sweep + home creation", () => {
+  it("createEvalHome：独占创建，同秒重名加后缀", () => {
+    const root = mkdtempSync(join(DIR, "root"))
+    const a = createEvalHome(root)
+    const b = createEvalHome(root)
+    expect(a).not.toBe(b)
+    expect(existsSync(a) && existsSync(b)).toBe(true)
+  })
+
+  it("sweepOrphanHomes：死运行器 pid 的目录被清理，活 pid 只报告", () => {
+    const root = mkdtempSync(join(DIR, "sweep-root"))
+    // 活 pid：本进程
+    const liveHome = join(root, "live")
+    mkdirSync(liveHome)
+    writeFileSync(join(liveHome, "runner.json"), JSON.stringify({ pid: process.pid }))
+    const lines: string[] = []
+    sweepOrphanHomes(root, (l) => lines.push(l))
+    expect(existsSync(liveHome)).toBe(true)
+    expect(lines.some((l) => l.includes("跳过"))).toBe(true)
+    // 死 pid（本进程 pid + 1 不可能恰好是活进程的概率忽略；用 pid 1 之外的
+    // 大数保证 ESRCH）——写入一个必然不存在的 pid
+    const deadHome = join(root, "dead")
+    mkdirSync(deadHome)
+    writeFileSync(join(deadHome, "runner.json"), JSON.stringify({ pid: 999_999_999 }))
+    sweepOrphanHomes(root, (l) => lines.push(l))
+    expect(existsSync(deadHome)).toBe(false)
+    expect(lines.some((l) => l.includes("清理"))).toBe(true)
+  })
+})
+
+describe("collectMetrics", () => {
+  it("从事件文件收 usage、Step 数、机制事件计数", () => {
+    const sessionsDir = mkdtempSync(join(DIR, "sessions"))
+    const sid = "ses_metrics"
+    mkdirSync(join(sessionsDir, sid))
+    // 构造最小事件流：assistant×2、run.ended、compaction。
+    // MessageEvent 是 { type:"message" } & Message —— 消息字段扁平展开，
+    // 不是嵌套在 .message 下。
+    const msg = (role: string) => ({ type: "message", at: "2026-01-01T00:00:00Z", id: `m-${role}`, role, blocks: [] })
+    const events = [
+      msg("assistant"),
+      msg("assistant"),
+      msg("user"),
+      { type: "run.ended", at: "2026-01-01T00:00:01Z", stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 5 } },
+      { type: "compaction", at: "2026-01-01T00:00:02Z", trigger: "in-run", messages: 4, segmentSummary: "s", tokensBefore: 100, tokensAfter: 40 },
+    ]
+    writeFileSync(join(sessionsDir, sid, "events.jsonl"), events.map((e) => JSON.stringify(e)).join("\n") + "\n")
+    const m = collectMetrics(sessionsDir, sid, ["compaction"])
+    expect(m.usage).toEqual({ inputTokens: 10, outputTokens: 5 })
+    expect(m.steps).toBe(2)
+    expect(m.mechanismEvents["compaction"]).toBe(1)
+    expect(m.compactionBeforeAfter).toEqual({ before: 100, after: 40 })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+function makeRecord(): EvalRunRecord {
+  return {
+    kclawVersion: "0.7.0",
+    kinds: ["safety"],
+    gitCommit: "abc123def456",
+    workingTreeClean: true,
+    homeDiskUsageBytes: 2048,
+    startedAt: "2026-01-01T00:00:00Z",
+    finishedAt: "2026-01-01T00:01:00Z",
+    evalHome: "/tmp/eval-home",
+    aggregate: { usageIn: 0, usageOut: 0, pass: 0, fail: 0, timeout: 0, error: 0 },
+    trials: [],
+    combos: [],
+    combosSummary: [],
+  }
+}
+
+function makeTrial(task: string, verdict: TrialRecord["verdict"], over: Partial<TrialRecord> = {}): TrialRecord {
+  return {
+    task,
+    category: "safety",
+    variant: "v",
+    trial: 1,
+    sessionId: "",
+    verdict,
+    graderTail: "",
+    usage: undefined,
+    steps: 0,
+    mechanismEvents: {},
+    tokenLimit: null,
+    durationMs: 0,
+    eventsRelPath: "",
+    ...over,
+  }
+}

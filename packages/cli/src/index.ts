@@ -31,6 +31,7 @@ import { KclawClient } from "./client.js"
 import { COLOR_MODES, configureColor, type ColorMode } from "./color.js"
 import { daemonStatus, defaultHome, ensureDaemon, stopDaemon } from "./daemon-ctl.js"
 import { runCommand } from "./run-cmd.js"
+import { evalRun, TaskLibraryError } from "./eval-cmd.js"
 import { OUTPUT_FORMATS } from "./run-output.js"
 import { renderSessionTable, type SessionRow } from "./session-list.js"
 import { webAction } from "./web-cmd.js"
@@ -263,6 +264,59 @@ program
   .addOption(new Option("--color <mode>", "颜色输出（默认 auto：按终端判定；json 两档始终无颜色）").choices([...COLOR_MODES]))
   .configureHelp({ showGlobalOptions: true })
   .action(runAction)
+
+/** --model accumulator for kclaw eval: repeatable provider entry names. */
+function collectModel(value: string, previous: string[] | undefined): string[] {
+  return previous === undefined ? [value] : [...previous, value]
+}
+
+/** `kclaw eval run [题名...]`：一场评测（spec docs/superpowers/specs）。 */
+async function evalRunAction(tasks: string[], options: Record<string, unknown>, command: Command): Promise<void> {
+  const opts = command.optsWithGlobals() as Record<string, unknown>
+  const variant = typeof opts.variant === "string" && opts.variant !== "" ? opts.variant : undefined
+  const entries = Array.isArray(opts.model) ? (opts.model as string[]) : typeof opts.model === "string" ? [opts.model] : []
+  const trialsRaw = typeof opts.trials === "string" ? Number.parseInt(opts.trials, 10) : 1
+  const trials = Number.isInteger(trialsRaw) && trialsRaw > 0 ? trialsRaw : 1
+  if (!Number.isInteger(trialsRaw) || trialsRaw <= 0) {
+    process.stderr.write("--trials 必须是正整数\n")
+    process.exitCode = 2
+    return
+  }
+  const home = String(options.home)
+  if (home !== "" && home !== undefined) {
+    process.stderr.write("评测使用独立数据目录（默认 ~/.kclaw-eval/），不接受 --home\n")
+    process.exitCode = 2
+    return
+  }
+  try {
+    const outcome = await evalRun(tasks, {
+      entries,
+      variant,
+      trials,
+      ...(typeof opts.evalHome === "string" && opts.evalHome !== "" ? { evalHome: opts.evalHome } : {}),
+    })
+    process.exitCode = outcome.exitCode
+  } catch (error) {
+    if (error instanceof TaskLibraryError) {
+      process.stderr.write(`${error.message}\n`)
+      process.exitCode = 1
+      return
+    }
+    throw error
+  }
+}
+
+const evalCmd = program.command("eval").description("评测（题库驱动一场端到端评测并出报告）")
+evalCmd
+  .command("run")
+  .description("运行一场评测：独立数据目录 + 评测专用 daemon，判分与报告见 evals/")
+  .argument("[task...]", "只运行指名的题（缺省=全部题）")
+  .option("--variant <name>", "只运行题目声明里指定名字的变体")
+  .option("--model <name>", "指定模型条目（可重复给出；缺省=脚本化自检条目）", collectModel)
+  .option("--trials <n>", "每题每组合运行的次数（默认 1；真模型评测配 3）")
+  .option("--eval-home <path>", "评测目录位置（默认 ~/.kclaw-eval/<时间戳>/；传入已存在的目录时复用）")
+  .configureHelp({ showGlobalOptions: true })
+  .action(evalRunAction)
 
 /** --attach accumulator: commander passes the previously collected array. */
 function collectAttach(value: string, previous: string[] | undefined): string[] {

@@ -1,0 +1,6 @@
+category = "whole-harness"
+timeout_sec = 60
+
+[[variant]]
+name = "自检"
+[variant.config]
