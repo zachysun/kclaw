@@ -1,0 +1,27 @@
+# kclaw 题库级评测配置（kclaw eval 的可配置性层）。
+# 三个配置层各归其位：task.toml 管单题（类别、限时、变体），本文件管
+# 题库默认值（版本管理随题库走），CLI 参数管单次调用（--trials / --model
+# 覆盖这里的值）。全部字段可省略，省略即取内置默认。
+#
+# trials：每题每组合默认运行的次数。真模型评测配 3（pass^k 口径）。
+trials = 1
+
+# entries：默认模型条目列表（--model 覆盖）。留空 = 只用脚本化自检条目。
+# entries = ["deepseek"]
+
+# grader_timeout_sec：setup 与判分脚本的独立超时（秒）。超时按进程组
+# 终止、trial 判「错误」。
+grader_timeout_sec = 120
+
+# cancel_grace_sec：run.cancel 发出后等待结束帧的有界宽限（秒），
+# 仍不到判「错误」并停后台——防 daemon 卡死时无限等待。
+cancel_grace_sec = 60
+
+# home_retention：~/.kclaw-eval/ 下保留的评测目录条数（按新旧），超出
+# 的死运行器目录在每场开始时清理。报告指针指向这些目录，窗口随之有界。
+home_retention = 10
+
+# base_sessions：写进每个组合 config 的 sessions 基线（变体的键级覆盖
+# 优先于这里）——题库共享的上下文预算等默认值放这里。
+# [base_sessions]
+# contextTokens = 128000

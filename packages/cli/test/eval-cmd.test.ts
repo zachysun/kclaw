@@ -1,5 +1,5 @@
 import { describe, it, expect, afterAll } from "vitest"
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, utimesSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -12,6 +12,7 @@ import {
   sweepOrphanHomes,
   createEvalHome,
   collectMetrics,
+  loadLibraryConfig,
   type EvalTask,
   type EvalRunRecord,
   type TrialRecord,
@@ -38,6 +39,47 @@ function writeTask(dir: string, toml: string, opts: { instruction?: string; extr
   }
   return dir
 }
+
+describe("library config（eval.config.toml）", () => {
+  it("缺省=内置默认；合法字段逐项生效；非法值停场", () => {
+    const lib = mkdtempSync(join(DIR, "cfg-lib"))
+    // 缺省文件：全部默认
+    const def = loadLibraryConfig(lib)
+    expect(def.trials).toBe(1)
+    expect(def.entries).toEqual([])
+    expect(def.graderTimeoutSec).toBe(120)
+    expect(def.cancelGraceSec).toBe(60)
+    expect(def.homeRetention).toBe(10)
+    // 合法配置逐项生效 + base_sessions 表
+    writeFileSync(join(lib, "eval.config.toml"), [
+      "trials = 3",
+      'entries = ["deepseek", "ark"]',
+      "grader_timeout_sec = 45",
+      "cancel_grace_sec = 20",
+      "home_retention = 2",
+      "",
+      "[base_sessions]",
+      "contextTokens = 64000",
+    ].join("\n"))
+    const cfg = loadLibraryConfig(lib)
+    expect(cfg.trials).toBe(3)
+    expect(cfg.entries).toEqual(["deepseek", "ark"])
+    expect(cfg.graderTimeoutSec).toBe(45)
+    expect(cfg.cancelGraceSec).toBe(20)
+    expect(cfg.homeRetention).toBe(2)
+    expect(cfg.baseSessions).toEqual({ contextTokens: 64000 })
+    // 非法值：trials 非正整数 / entries 混入空串 / base_sessions 非表
+    const bad1 = mkdtempSync(join(DIR, "cfg-bad1"))
+    writeFileSync(join(bad1, "eval.config.toml"), "trials = 0")
+    expect(() => loadLibraryConfig(bad1)).toThrow(/trials/)
+    const bad2 = mkdtempSync(join(DIR, "cfg-bad2"))
+    writeFileSync(join(bad2, "eval.config.toml"), 'entries = ["ok", ""]')
+    expect(() => loadLibraryConfig(bad2)).toThrow(/entries/)
+    const bad3 = mkdtempSync(join(DIR, "cfg-bad3"))
+    writeFileSync(join(bad3, "eval.config.toml"), "base_sessions = 3")
+    expect(() => loadLibraryConfig(bad3)).toThrow(/base_sessions/)
+  })
+})
 
 describe("task library", () => {
   it("加载合法题目；缺件、非法 category、错名 metric_events、重复变体名都停场", () => {
@@ -165,24 +207,42 @@ describe("orphan sweep + home creation", () => {
     expect(existsSync(a) && existsSync(b)).toBe(true)
   })
 
-  it("sweepOrphanHomes：死运行器 pid 的目录被清理，活 pid 只报告", () => {
+  it("sweepOrphanHomes：活 pid 只报告；死运行器目录按保留条数清理（最旧的先清）", () => {
     const root = mkdtempSync(join(DIR, "sweep-root"))
     // 活 pid：本进程
     const liveHome = join(root, "live")
     mkdirSync(liveHome)
     writeFileSync(join(liveHome, "runner.json"), JSON.stringify({ pid: process.pid }))
     const lines: string[] = []
-    sweepOrphanHomes(root, (l) => lines.push(l))
+    sweepOrphanHomes(root, 0, (l) => lines.push(l))
     expect(existsSync(liveHome)).toBe(true)
     expect(lines.some((l) => l.includes("跳过"))).toBe(true)
-    // 死 pid（本进程 pid + 1 不可能恰好是活进程的概率忽略；用 pid 1 之外的
-    // 大数保证 ESRCH）——写入一个必然不存在的 pid
-    const deadHome = join(root, "dead")
-    mkdirSync(deadHome)
-    writeFileSync(join(deadHome, "runner.json"), JSON.stringify({ pid: 999_999_999 }))
-    sweepOrphanHomes(root, (l) => lines.push(l))
-    expect(existsSync(deadHome)).toBe(false)
-    expect(lines.some((l) => l.includes("清理"))).toBe(true)
+
+    // 两个死运行器目录（pid 必然不存在）：older 的 mtime 刻意拨早
+    const deadOlder = join(root, "dead-older")
+    const deadNewer = join(root, "dead-newer")
+    for (const h of [deadOlder, deadNewer]) {
+      mkdirSync(h)
+      writeFileSync(join(h, "runner.json"), JSON.stringify({ pid: 999_999_999 }))
+    }
+    const past = new Date(Date.now() - 3_600_000)
+    utimesSync(join(deadOlder, "runner.json"), past, past)
+
+    // 保留 10：两个都在保留窗口内，不清理（跳过行文案含「不清理」，
+    // 断言要认清理行的完整前缀，不能只匹配「清理」二字）
+    lines.length = 0
+    sweepOrphanHomes(root, 10, (l) => lines.push(l))
+    expect(existsSync(deadOlder)).toBe(true)
+    expect(existsSync(deadNewer)).toBe(true)
+    expect(lines.some((l) => l.startsWith("清理孤儿评测目录"))).toBe(false)
+
+    // 保留 1：只留最新的一个，最旧的被清
+    lines.length = 0
+    sweepOrphanHomes(root, 1, (l) => lines.push(l))
+    expect(existsSync(deadOlder)).toBe(false)
+    expect(existsSync(deadNewer)).toBe(true)
+    expect(existsSync(liveHome)).toBe(true)
+    expect(lines.some((l) => l.startsWith("清理孤儿评测目录") && l.includes("dead-older"))).toBe(true)
   })
 })
 
@@ -193,8 +253,8 @@ describe("collectMetrics", () => {
     mkdirSync(join(sessionsDir, sid))
     // 构造最小事件流：assistant×2、run.ended、compaction。
     // MessageEvent 是 { type:"message" } & Message —— 消息字段扁平展开，
-    // 不是嵌套在 .message 下。
-    const msg = (role: string) => ({ type: "message", at: "2026-01-01T00:00:00Z", id: `m-${role}`, role, blocks: [] })
+    // 不是嵌套在 .message 下；时间字段是 createdAt（其余事件是 at）。
+    const msg = (role: string) => ({ type: "message", createdAt: "2026-01-01T00:00:00Z", id: `m-${role}`, role, blocks: [] })
     const events = [
       msg("assistant"),
       msg("assistant"),
@@ -208,6 +268,8 @@ describe("collectMetrics", () => {
     expect(m.steps).toBe(2)
     expect(m.mechanismEvents["compaction"]).toBe(1)
     expect(m.compactionBeforeAfter).toEqual({ before: 100, after: 40 })
+    // 耗时 = 末条事件 at − 首条事件 at（00:00:00Z → 00:00:02Z）
+    expect(m.durationMs).toBe(2000)
   })
 })
 

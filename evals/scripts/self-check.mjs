@@ -8,28 +8,34 @@
  *
  * 本脚本的职责：让「评测链路自身」走通——主对话走一轮工具调用再收尾
  * （覆盖提交、工具执行、判分素材），后台调用（标题生成等）一律安全返回。
+ * 按题面分流：自检题复制 notes.txt → result.txt，压缩对照题复制
+ * conversation.md → summary-out.txt。
  */
-const MAIN_SEGMENTS = [
-  [
-    // 第一段：发起一次 bash 工具调用（退出码 0 的确定性命令）。
-    { type: "tool_call_started", index: 0, callId: "eval-1", name: "bash" },
-    { type: "tool_call_delta", index: 0, delta: JSON.stringify({ command: "cp notes.txt result.txt" }) },
-    { type: "message_done", stopReason: "tool_use", usage: { inputTokens: 100, outputTokens: 10 } },
-  ],
-  [
-    // 第二段（末段重复）：给一句可判分的最终回复。
-    { type: "text_delta", delta: "self-check complete" },
-    { type: "message_done", stopReason: "end_turn", usage: { inputTokens: 120, outputTokens: 8 } },
-  ],
-]
 
 export default function script(req, state) {
   // 后台通道（autoname 等）共用同一条解析链——安全返回固定内容，
   // 不吃主对话的游标。
-  const isBackground = (req.system ?? "").includes("对话摘要器") || (req.system ?? "").includes("autoname") || (req.system ?? "").includes("标题")
-  if (isBackground) {
+  const system = req.system ?? ""
+  if (system.includes("对话摘要器") || system.includes("autoname") || system.includes("标题")) {
     return [{ type: "text_delta", delta: "（后台调用）" }, { type: "message_done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }]
   }
+  // 按题面分流：自检题复制 notes.txt，压缩对照题复制 conversation.md。
+  const lastUser = [...(req.messages ?? [])].reverse().find((m) => m.role === "user")
+  const text = JSON.stringify(lastUser?.content ?? "")
+  const command = text.includes("summary-out.txt")
+    ? "cp conversation.md summary-out.txt"
+    : "cp notes.txt result.txt"
   state.seq = (state.seq ?? 0) + 1
-  return MAIN_SEGMENTS[Math.min(state.seq - 1, MAIN_SEGMENTS.length - 1)]
+  if (state.seq === 1) {
+    return [
+      { type: "tool_call_started", index: 0, callId: "eval-1", name: "bash" },
+      { type: "tool_call_delta", index: 0, delta: JSON.stringify({ command }) },
+      { type: "message_done", stopReason: "tool_use", usage: { inputTokens: 100, outputTokens: 10 } },
+    ]
+  }
+  return [
+    { type: "text_delta", delta: "self-check complete" },
+    { type: "message_done", stopReason: "end_turn", usage: { inputTokens: 120, outputTokens: 8 } },
+  ]
 }
+

@@ -274,25 +274,30 @@ function collectModel(value: string, previous: string[] | undefined): string[] {
 async function evalRunAction(tasks: string[], options: Record<string, unknown>, command: Command): Promise<void> {
   const opts = command.optsWithGlobals() as Record<string, unknown>
   const variant = typeof opts.variant === "string" && opts.variant !== "" ? opts.variant : undefined
-  const entries = Array.isArray(opts.model) ? (opts.model as string[]) : typeof opts.model === "string" ? [opts.model] : []
-  const trialsRaw = typeof opts.trials === "string" ? Number.parseInt(opts.trials, 10) : 1
-  const trials = Number.isInteger(trialsRaw) && trialsRaw > 0 ? trialsRaw : 1
-  if (!Number.isInteger(trialsRaw) || trialsRaw <= 0) {
-    process.stderr.write("--trials 必须是正整数\n")
-    process.exitCode = 2
-    return
+  const entries = Array.isArray(opts.model) ? (opts.model as string[]) : typeof opts.model === "string" ? [opts.model] : undefined
+  // --trials 缺省 = 题库配置文件的 trials（eval.config.toml），配置文件也
+  // 没有才回内置默认 1。给了就必须是正整数。
+  let trials: number | undefined
+  if (opts.trials !== undefined) {
+    const raw = typeof opts.trials === "string" ? Number.parseInt(opts.trials, 10) : Number(opts.trials)
+    if (!Number.isInteger(raw) || raw <= 0) {
+      process.stderr.write("--trials 必须是正整数\n")
+      process.exitCode = 2
+      return
+    }
+    trials = raw
   }
-  const home = String(options.home)
-  if (home !== "" && home !== undefined) {
+  const homeOpt = options.home
+  if (typeof homeOpt === "string" && homeOpt !== "" && homeOpt !== undefined) {
     process.stderr.write("评测使用独立数据目录（默认 ~/.kclaw-eval/），不接受 --home\n")
     process.exitCode = 2
     return
   }
   try {
     const outcome = await evalRun(tasks, {
-      entries,
+      ...(entries !== undefined ? { entries } : {}),
       variant,
-      trials,
+      ...(trials !== undefined ? { trials } : {}),
       ...(typeof opts.evalHome === "string" && opts.evalHome !== "" ? { evalHome: opts.evalHome } : {}),
     })
     process.exitCode = outcome.exitCode
@@ -313,7 +318,7 @@ evalCmd
   .argument("[task...]", "只运行指名的题（缺省=全部题）")
   .option("--variant <name>", "只运行题目声明里指定名字的变体")
   .option("--model <name>", "指定模型条目（可重复给出；缺省=脚本化自检条目）", collectModel)
-  .option("--trials <n>", "每题每组合运行的次数（默认 1；真模型评测配 3）")
+  .option("--trials <n>", "每题每组合运行的次数（缺省取 eval.config.toml 的 trials，再缺省 1；真模型评测配 3）")
   .option("--eval-home <path>", "评测目录位置（默认 ~/.kclaw-eval/<时间戳>/；传入已存在的目录时复用）")
   .configureHelp({ showGlobalOptions: true })
   .action(evalRunAction)

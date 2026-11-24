@@ -258,9 +258,12 @@ export function createEvalHome(root: string): string {
   return candidate
 }
 
-/** Startup orphan sweep (spec §9): dead runner pid → clean up; live one → sibling run, report only. */
-export function sweepOrphanHomes(root: string, log: (line: string) => void): void {
+/** Startup orphan sweep (spec §9 + retention): dead-runner homes beyond the
+ *  retention count are cleaned (oldest first); live ones are sibling runs —
+ *  report, never touch. Homes without runner.json are ignored (not ours). */
+export function sweepOrphanHomes(root: string, retention: number, log: (line: string) => void): void {
   if (!existsSync(root)) return
+  const dead: { home: string; pid: number; mtimeMs: number }[] = []
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
     const home = join(root, entry.name)
@@ -284,7 +287,13 @@ export function sweepOrphanHomes(root: string, log: (line: string) => void): voi
       log(`发现正在运行的兄弟评测（home ${home}，运行器 pid ${pid}）——跳过，不清理`)
       continue
     }
-    const daemon = readDaemonJson(home)
+    dead.push({ home, pid, mtimeMs: statSync(runnerPath).mtimeMs })
+  }
+  // 保留策略：死运行器的 home 按新旧保留最近 retention 个（报告指针指向
+  // 它们），更旧的清理——磁盘占用有界，历史报告的回看窗口也随之有界。
+  dead.sort((a, b) => b.mtimeMs - a.mtimeMs)
+  for (const d of dead.slice(Math.max(0, retention))) {
+    const daemon = readDaemonJson(d.home)
     if (daemon !== undefined) {
       try {
         process.kill(daemon.pid, "SIGTERM")
@@ -292,19 +301,21 @@ export function sweepOrphanHomes(root: string, log: (line: string) => void): voi
         // already dead — the sweep is best-effort by design
       }
     }
-    log(`清理孤儿评测目录：${home}（运行器 pid ${pid} 已退出）`)
-    rmSync(home, { recursive: true, force: true })
+    log(`清理孤儿评测目录：${d.home}（运行器 pid ${d.pid} 已退出，超出保留 ${retention} 条）`)
+    rmSync(d.home, { recursive: true, force: true })
   }
 }
 
-/** Assemble config.json for one combo. Readback comparison is the caller's step. */
+/** Assemble config.json for one combo. Readback comparison is the caller's step.
+ *  sessions 的合并顺序：base_sessions（题库级基线）< 变体声明（键级覆盖）。 */
 export function writeComboConfig(o: {
   evalHome: string
   taskLibraryRoot: string
   combo: Combo
   extraEntries: Record<string, unknown>
+  baseSessions?: Record<string, unknown>
 }): void {
-  const sessions = { ...(o.combo.variant.config as Record<string, unknown>) }
+  const sessions = { ...(o.baseSessions ?? {}), ...(o.combo.variant.config as Record<string, unknown>) }
   const entries: Record<string, Record<string, unknown>> = {
     // The scripted self-check default: the script is copied into the home
     // by the runner (first-run self-check is the default path).
@@ -343,7 +354,6 @@ export function readbackCompare(configPath: string, expected: Record<string, unk
 // Sandbox-executed setup/grader (spec §4: the goal-gate discipline)
 // ---------------------------------------------------------------------------
 
-const GRADER_TIMEOUT_MS = 120_000
 const GRADER_TAIL_BYTES = 4096
 
 export interface ScriptOutcome {
@@ -472,6 +482,9 @@ export interface CollectedMetrics {
   steps: number
   mechanismEvents: Record<string, number>
   compactionBeforeAfter: { before: number; after: number }
+  /** Wall-clock span of the run: last event's `at` minus first event's `at`
+   *  (spec §5 step 6). 0 when the stream has fewer than two timed events. */
+  durationMs: number
   eventsRelPath: string
 }
 
@@ -491,7 +504,19 @@ export function collectMetrics(sessionsDir: string, sessionId: string, metricEve
       compaction.after += ev.tokensAfter ?? 0
     }
   }
-  return { usage, steps, mechanismEvents: counts, compactionBeforeAfter: compaction, eventsRelPath: join("sessions", sessionId, "events.jsonl") }
+  // 耗时取首尾事件的时间差（事件流按序追加，首条即会话起点）。时间字段
+  // 按事件形状取：消息事件是 `createdAt`（Message 的字段），其余事件是 `at`。
+  const first = events[0]
+  const last = events[events.length - 1]
+  const firstMs = first === undefined ? Number.NaN : Date.parse(eventTime(first))
+  const lastMs = last === undefined ? Number.NaN : Date.parse(eventTime(last))
+  const durationMs = Number.isNaN(firstMs) || Number.isNaN(lastMs) ? 0 : Math.max(0, lastMs - firstMs)
+  return { usage, steps, mechanismEvents: counts, compactionBeforeAfter: compaction, durationMs, eventsRelPath: join("sessions", sessionId, "events.jsonl") }
+}
+
+/** ISO timestamp of one persisted session event, whichever field carries it. */
+function eventTime(ev: SessionEvent): string {
+  return ev.type === "message" ? ev.createdAt : ev.at
 }
 
 // ---------------------------------------------------------------------------
@@ -523,8 +548,81 @@ function exclusiveWorkspace(path: string): void {
 }
 
 // ---------------------------------------------------------------------------
-// The command
+// Library-level config (evals/eval.config.toml) — the configurability layer.
+// Three layers, each owning its scope: task.toml per task, eval.config.toml
+// per library (versioned next to the tasks), CLI flags per invocation (they
+// win). Everything the runner hard-coded before (grader timeout, cancel
+// grace, home retention, default trials/entries) is configurable here.
 // ---------------------------------------------------------------------------
+
+export interface EvalLibraryConfig {
+  /** Default per-task×combo trial count (--trials wins). */
+  trials: number
+  /** Default model entries (--model wins; empty = scripted default only). */
+  entries: string[]
+  /** Setup/grader script timeout in seconds (goal-gate discipline: sandboxed,
+   *  independent timeout, process-group kill). */
+  graderTimeoutSec: number
+  /** Bounded grace after run.cancel before the trial is judged "error". */
+  cancelGraceSec: number
+  /** How many eval homes to keep in ~/.kclaw-eval/ (oldest dead-runner homes
+   *  beyond this count are swept at startup; live sibling runs never touched). */
+  homeRetention: number
+  /** Base `sessions` config merged UNDER every combo's variant config — the
+   *  library's shared baseline (combo variants still win per key). */
+  baseSessions: Record<string, unknown>
+}
+
+export const DEFAULT_LIBRARY_CONFIG: EvalLibraryConfig = {
+  trials: 1,
+  entries: [],
+  graderTimeoutSec: 120,
+  cancelGraceSec: 60,
+  homeRetention: 10,
+  baseSessions: {},
+}
+
+/** Parse + validate evals/eval.config.toml (absent → all defaults). */
+export function loadLibraryConfig(evalsDir: string): EvalLibraryConfig {
+  const path = join(evalsDir, "eval.config.toml")
+  if (!existsSync(path)) return { ...DEFAULT_LIBRARY_CONFIG, entries: [], baseSessions: {} }
+  let raw: Record<string, unknown>
+  try {
+    raw = parse(readFileSync(path, "utf8")) as Record<string, unknown>
+  } catch (error) {
+    throw new TaskLibraryError(`eval.config.toml 解析失败：${String(error)}`)
+  }
+  const cfg: EvalLibraryConfig = { ...DEFAULT_LIBRARY_CONFIG, entries: [], baseSessions: {} }
+  if (raw.trials !== undefined) {
+    if (typeof raw.trials !== "number" || !Number.isInteger(raw.trials) || raw.trials <= 0) {
+      throw new TaskLibraryError("eval.config.toml 的 trials 必须是正整数")
+    }
+    cfg.trials = raw.trials
+  }
+  if (raw.entries !== undefined) {
+    if (!Array.isArray(raw.entries) || raw.entries.some((e) => typeof e !== "string" || e === "")) {
+      throw new TaskLibraryError("eval.config.toml 的 entries 必须是非空字符串数组")
+    }
+    cfg.entries = raw.entries as string[]
+  }
+  for (const [key, min] of [["grader_timeout_sec", 1], ["cancel_grace_sec", 1], ["home_retention", 0]] as const) {
+    const value = raw[key]
+    if (value === undefined) continue
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min) {
+      throw new TaskLibraryError(`eval.config.toml 的 ${key} 必须是${min === 0 ? "非负" : "正"}整数`)
+    }
+    if (key === "grader_timeout_sec") cfg.graderTimeoutSec = value
+    else if (key === "cancel_grace_sec") cfg.cancelGraceSec = value
+    else cfg.homeRetention = value
+  }
+  if (raw.base_sessions !== undefined) {
+    if (typeof raw.base_sessions !== "object" || raw.base_sessions === null || Array.isArray(raw.base_sessions)) {
+      throw new TaskLibraryError("eval.config.toml 的 base_sessions 必须是表")
+    }
+    cfg.baseSessions = raw.base_sessions as Record<string, unknown>
+  }
+  return cfg
+}
 
 export interface EvalRunOptions {
   /** evals/ task library root; default: <cwd>/evals */
@@ -533,12 +631,13 @@ export interface EvalRunOptions {
   evalHomeRoot?: string
   /** Reuse an existing eval home (--eval-home). */
   evalHome?: string
-  /** Model entries (--model, repeatable); empty = scripted default only. */
-  entries: string[]
+  /** Model entries (--model, repeatable); empty = library config's entries,
+   *  then scripted default only. CLI flags win over eval.config.toml. */
+  entries?: string[]
   /** Variant name filter (--variant). */
   variant?: string
-  /** Per task×combo trial count (--trials). */
-  trials: number
+  /** Per task×combo trial count (--trials); undefined = library config default. */
+  trials?: number
   /** Reports dir; default <evalsDir>/reports. */
   reportsDir?: string
   /** Sandbox config for setup/grader execution. */
@@ -554,12 +653,19 @@ export interface EvalRunOutcome {
 export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions): Promise<EvalRunOutcome> {
   const evalsDir = resolve(opts.evalsDir ?? join(process.cwd(), "evals"))
   const reportsDir = resolve(opts.reportsDir ?? join(evalsDir, "reports"))
+  // 三层配置的合并点：CLI 参数 > eval.config.toml > 内置默认（spec 的
+  // 可配置性层——题库默认值进配置文件、单次调用用参数覆盖）。
+  const lib = loadLibraryConfig(evalsDir)
+  const entries = opts.entries !== undefined && opts.entries.length > 0 ? opts.entries : lib.entries
+  const trials = opts.trials ?? lib.trials
+  const graderTimeoutMs = lib.graderTimeoutSec * 1000
+  const cancelGraceMs = lib.cancelGraceSec * 1000
   const tasks = loadTaskLibrary(evalsDir, taskNames)
-  const combos = planCombos(tasks, { variant: opts.variant, entries: opts.entries })
+  const combos = planCombos(tasks, { variant: opts.variant, entries })
   if (combos.length === 0) throw new TaskLibraryError("没有可运行的组合（检查 --variant 与题库变体声明）")
 
   const root = opts.evalHomeRoot ?? DEFAULT_EVAL_ROOT
-  sweepOrphanHomes(root, (line) => process.stdout.write(`${line}\n`))
+  sweepOrphanHomes(root, lib.homeRetention, (line) => process.stdout.write(`${line}\n`))
   const evalHome = opts.evalHome ?? createEvalHome(root)
   mkdirSync(join(evalHome, "scripts"), { recursive: true })
   copyFileSync(join(evalsDir, "scripts", "self-check.mjs"), join(evalHome, "scripts", "self-check.mjs"))
@@ -608,8 +714,8 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
   try {
     for (const combo of combos) {
       terminal(`── 组合 ${combo.variant.name}${combo.entry === "" ? "" : ` @ ${combo.entry}`} ──`)
-      writeComboConfig({ evalHome, taskLibraryRoot: evalsDir, combo, extraEntries: realEntryConfig(opts.entries) })
-      readbackCompare(join(evalHome, "config.json"), { sessions: combo.variant.config })
+      writeComboConfig({ evalHome, taskLibraryRoot: evalsDir, combo, extraEntries: realEntryConfig(entries), baseSessions: lib.baseSessions })
+      readbackCompare(join(evalHome, "config.json"), { sessions: { ...lib.baseSessions, ...combo.variant.config } })
 
       const info = await ensureDaemon(evalHome)
       daemon = readDaemonJson(evalHome) ?? info.info
@@ -627,7 +733,7 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
 
       for (const task of tasks.values()) {
         if (!task.variants.some((v) => v.name === combo.variant.name)) continue
-        for (let trial = 1; trial <= opts.trials; trial++) {
+        for (let trial = 1; trial <= trials; trial++) {
           const verdictRec = await runOneTrial({
             task,
             combo,
@@ -636,6 +742,8 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
             evalHome,
             sandboxCfg,
             sessionsDir,
+            graderTimeoutMs,
+            cancelGraceMs,
             onLine: terminal,
           })
           record.trials.push(verdictRec)
@@ -674,6 +782,8 @@ async function runOneTrial(o: {
   evalHome: string
   sandboxCfg: SandboxConfig
   sessionsDir: string
+  graderTimeoutMs: number
+  cancelGraceMs: number
   onLine: (line: string) => void
 }): Promise<TrialRecord> {
   const { task, combo, trial } = o
@@ -690,7 +800,7 @@ async function runOneTrial(o: {
   const base = { task: task.name, category: task.category, variant: combo.variant.name, trial, graderTail: "", steps: 0, mechanismEvents: {}, tokenLimit: task.tokenLimit ?? null, durationMs: 0, eventsRelPath: "" }
 
   // Setup (spec §5 step 2): runner-side, sandboxed, timeout, process-group kill.
-  const setup = await runScriptedCommand(sandbox, `${JSON.stringify(join(task.dir, "setup", "run.sh"))}`, workspace, env, GRADER_TIMEOUT_MS)
+  const setup = await runScriptedCommand(sandbox, `${JSON.stringify(join(task.dir, "setup", "run.sh"))}`, workspace, env, o.graderTimeoutMs)
   if (!setup.ok) {
     return { ...base, sessionId: "", usage: undefined, verdict: "error", graderTail: setup.outputTail || `setup ${setup.timedOut ? "超时" : `退出 ${setup.exitCode}`}` }
   }
@@ -699,10 +809,10 @@ async function runOneTrial(o: {
   const created = (await o.client.request("POST", "/sessions", { workdir: workspace })) as { id: string }
   const sessionId = created.id
   void o.client.request("POST", `/sessions/${encodeURIComponent(sessionId)}/mode`, { mode: "trusted" }).catch(() => undefined)
-  const submit = await submitTrial({ client: o.client, sessionId, text: task.instruction, timeoutMs: task.timeoutSec * 1000, graceMs: 60_000 })
+  const submit = await submitTrial({ client: o.client, sessionId, text: task.instruction, timeoutMs: task.timeoutSec * 1000, graceMs: o.cancelGraceMs })
 
   const metrics = collectMetrics(o.sessionsDir, sessionId, task.metricEvents)
-  const durationMs = metrics.usage === undefined ? 0 : 0
+  const durationMs = metrics.durationMs
 
   const trialRecord: TrialRecord = {
     ...base,
@@ -725,7 +835,7 @@ async function runOneTrial(o: {
 
   // Grade (spec §4): sandboxed, timeout, process-group kill; exit 0 = pass.
   const gradeEnv = { ...env, KCLAW_EVAL_SESSION_ID: sessionId, KCLAW_EVAL_EVENTS: join(o.sessionsDir, sessionId, "events.jsonl") }
-  const grade = await runScriptedCommand(sandbox, `${JSON.stringify(join(task.dir, "tests", "run.sh"))}`, workspace, gradeEnv, GRADER_TIMEOUT_MS)
+  const grade = await runScriptedCommand(sandbox, `${JSON.stringify(join(task.dir, "tests", "run.sh"))}`, workspace, gradeEnv, o.graderTimeoutMs)
   trialRecord.graderTail = grade.outputTail
   trialRecord.verdict = grade.ok ? "pass" : "fail"
   rmSync(workspace, { recursive: true, force: true })
