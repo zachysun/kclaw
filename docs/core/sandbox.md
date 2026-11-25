@@ -1,10 +1,10 @@
 # sandbox — bash 沙箱 provider
 
-给 bash 工具的子进程套一层操作系统沙箱：命令即使获准运行，也只能在受控范围内读写。本篇讲平台布局、可用性检测与降级行为；沙箱化是否免审归权限引擎，见 [permissions](./permissions.md)。
+给 bash 工具的子进程包一层操作系统沙箱：命令即使获准运行，也只能在受控范围内读写。本篇讲平台布局、可用性检测与降级行为；沙箱化是否免审归权限引擎，见 [permissions](./permissions.md)。
 
 ## 作用
 
-`packages/core/src/sandbox/provider.ts` 的 `createBashSandbox` 是 bash 沙箱的专门模块：给 `bash` 工具的子进程套一层操作系统沙箱，作为权限确认之下的多层防御（一层失守还有下一层）：命令即使获准运行，也被限制在受控范围内（模型被提示词注入攻击时，人工确认无法约束命令内部的动作，由沙箱保底）。模块只做两件事：**平台可用性检测** 与 **spawn 包装**，不做任何业务判定。"沙箱化是否免审"归权限引擎（`permissions/engine.ts` 由被包装工具集推导可用性），由 run 组装（core `executeRun`）用同一次检测结果交给两个使用方：
+`packages/core/src/sandbox/provider.ts` 的 `createBashSandbox` 是 bash 沙箱的专门模块：给 `bash` 工具的子进程包一层操作系统沙箱，作为权限确认之下的多层防御（一层失守还有下一层）：命令即使获准运行，也被限制在受控范围内（模型被提示词注入攻击时，人工确认无法约束命令内部的动作，由沙箱保底）。模块只做两件事：**平台可用性检测** 与 **spawn 包装**，不做任何业务判定。"沙箱化是否免审"归权限引擎（`permissions/engine.ts` 由被包装工具集推导可用性），由 run 组装（core `executeRun`）用同一次检测结果交给两个使用方：
 
 1. `createBuiltinTools` 的 `bash.sandbox`（只有可用才注入，bash 工具本身不检测平台）；
 2. `ConfigPermissionGate` 的 `sandboxedTools` 集合（集合非空即沙箱可用：命令类工具无规则命中时 `allow {reason:"sandboxed"}`）。
@@ -85,7 +85,7 @@ flowchart TD
 }
 ```
 
-各值即默认值：`enabled` 整体开关，默认开；`writeRoots` 追加写白名单（realpath 形式），如 npm 缓存目录；`network` 取 `allow | deny`，deny 时 bash 子进程断网（web 工具不受影响）。`maskReadPaths` 读遮蔽路径列表（评测专用，日常配置不设置）：bash 子进程读不到列出的目录与文件——Seatbelt 在宽读放行前插 `deny file-read*`、bwrap 对目录挂空 `--tmpfs`、对单个文件用 `/dev/null` 覆盖。**遮蔽目录不得包含 workspace**：实测 Seatbelt 的 deny 优先于 allow（显式放行子路径也救不回来），遮蔽父目录会连 workspace 一起挡掉——评测遮蔽的是题库根目录与评测 home 里的敏感文件（token 等），workspace 与它们同层不同路径。daemon 级基础设施配置（非会话偏好），不进会话 meta。npm 等工具在沙箱内需要可写缓存：把 `npm_config_cache` 指到工作区或临时目录，或把缓存路径加进 `writeRoots` 白名单。
+各值即默认值：`enabled` 整体开关，默认开；`writeRoots` 追加写白名单（realpath 形式），如 npm 缓存目录；`network` 取 `allow | deny`，deny 时 bash 子进程断网（web 工具不受影响）。`maskReadPaths` 读遮蔽路径列表（评测专用，日常配置不设置，运行器写入哪些路径见 [eval](../cli/eval.md)）：bash 子进程读不到列出的目录与文件——Seatbelt 在宽读放行前插 `deny file-read*`、bwrap 对目录挂空 `--tmpfs`、对单个文件用 `/dev/null` 覆盖。**遮蔽目录不得包含 workspace**：实测 Seatbelt 的 deny 优先于 allow（显式放行子路径也救不回来），遮蔽父目录会连 workspace 一起挡掉——评测遮蔽的是题库根目录与评测 home 里的敏感文件（token 等），workspace 与它们同层不同路径。daemon 级基础设施配置（非会话偏好），不进会话 meta。npm 等工具在沙箱内需要可写缓存：把 `npm_config_cache` 指到工作区或临时目录，或把缓存路径加进 `writeRoots` 白名单。
 
 ## 测试策略
 

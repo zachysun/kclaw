@@ -2,7 +2,7 @@
 
 > 权威来源：`packages/core/src/hooks/types.ts`（位置与契约）、`packages/core/src/hooks/positions.ts`（运行时清单）、`packages/core/src/hooks/builtin.ts`（内置 hook 唯一定义来源 `BUILTIN_HOOK_SPECS`，管理接口用的 `BUILTIN_HOOK_DEFINITIONS` 由它投影）。机制见 [hooks](../core/hooks.md)。
 
-这份清单收四块：14 个 hook 位置的封闭联合与契约表、15 个内置 hook 的 order/failure 一览、HookMeta 元数据字段、failure 三档失败策略。
+这份清单收四块：15 个 hook 位置的封闭联合与契约表、16 个内置 hook 的 order/failure 一览、HookMeta 元数据字段、failure 三档失败策略。
 
 ## 核心源码
 
@@ -39,7 +39,7 @@ export type HookPosition =
 | `system-before` | `{ base }` | `string[]` | 追加位：提示词段落（多 hook 累积） |
 | `system-after` | `{ system }` | `string` | 改写位：提示词终稿 |
 
-## 内置 hook（15 个）
+## 内置 hook（16 个）
 
 order = 同位置内的执行次序（升序）：
 

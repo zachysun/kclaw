@@ -12,5 +12,5 @@
 | [session-events](./session-events.md) | 持久化会话事件（events.jsonl 的 28 种类型） | `packages/core/src/protocol/session-events.ts` |
 | [wire](./wire.md) | WS 指令帧（10 种）、应答帧（9 种 + error）、排队处置（3 种） | `packages/core/src/protocol/wire.ts` |
 | [tools](./tools.md) | 内置工具（41 个：常驻 17 + 条件 24）、risk / concurrency 两轴 | `packages/core/src/tools/` |
-| [hooks](./hooks.md) | hook 位置（14 个）、内置 hook（15 个）、失败策略（3 档） | `packages/core/src/hooks/` |
+| [hooks](./hooks.md) | hook 位置（15 个）、内置 hook（16 个）、失败策略（3 档） | `packages/core/src/hooks/` |
 | [enums](./enums.md) | 其余枚举集：权限模式、压缩结果、记忆触发、团队状态、provider 流事件、ID 前缀 | 分散（篇内逐项标注） |

@@ -272,7 +272,7 @@ makeTool(name, risk: "safe" | "sensitive", concurrency: "parallel" | "serial", f
 
 | 名称 | 一句话 | risk | concurrency | 注册条件 |
 |------|--------|------|-------------|----------|
-| `process_list` | 列出本会话的后台进程（命令、状态、退出码、输出文件） | safe | parallel | 组装了后台进程注册表（daemon 恒有） |
+| `process_list` | 列出本会话的后台进程（命令、状态、退出码、输出文件） | safe | parallel | 组装了后台进程注册表（默认有；`bash.runInBackground = false` 时不组装） |
 | `process_output` | 按字节偏移增量读后台进程输出（可短暂阻塞等新输出） | safe | parallel | 同上 |
 | `process_kill` | 终止后台进程（SIGKILL 整个进程组） | safe | serial | 同上 |
 | `cron_create` | 创建定时任务（cron 表达式或 delayMinutes 一次性，二选一） | sensitive | serial | 组装了调度器（daemon 恒有）；cron 触发的 run 不带 |
@@ -299,7 +299,7 @@ makeTool(name, risk: "safe" | "sensitive", concurrency: "parallel" | "serial", f
 
 ### bash 的后台模式与 process 工具（3 个）
 
-本组只在 run 组装拿到后台进程注册表时装配：默认拿到；`config.bash.runInBackground = false` 时 run 组装拿不到、整组消失（评测 home 即此形态）。
+本组只在 run 组装拿到后台进程注册表时进入工具清单：默认拿到；`config.bash.runInBackground = false` 时 run 组装拿不到、整组消失（评测 home 即此形态）。
 
 `bash` 增加两个可选参数：
 

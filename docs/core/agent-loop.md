@@ -85,6 +85,9 @@ run.started {trigger, model?, provider?, permissionMode?}
     → onMessage 持久化（非注入路径）→ message.completed
   → for iter = 0 .. maxIterations-1:
       ① abort 检查点（预中止：直接 run.completed{aborted}）
+      ①b pre-request hook 链（内置独占决策位：single 压缩档的同步检查，每次
+         组装模型请求前判定、含首次请求与超限急救的重发，返回新视图即从本
+         请求起生效；失败不补救，见 hooks.md 与 compaction.md）
       ② llm.started {model, attempt}
       ③ message.created（assistant 骨架，先于任何块事件，附带真实 messageId）
       ④ 流式处理 llm.stream（视图经 llm-before hook 链改写，见下）

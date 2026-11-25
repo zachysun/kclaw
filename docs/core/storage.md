@@ -59,7 +59,7 @@ export function resolvePaths(home?: string): KclawPaths
 | 字段 | 默认值 | 含义与使用方 |
 |------|--------|--------------|
 | `providers.default` | `""` | 默认 provider 名，指向 entries 里的一条 |
-| `providers.entries` | `{}` | `Record<名, { format?, baseUrl, apiKey, model, contextWindow?, maxOutput?, promptCache? }>`。一个条目是一个可直连的端点加它服务的那个模型：`format` 选 API 协议（`openai` = OpenAI 兼容 chat-completions，默认；`anthropic` = Anthropic Messages，见 [provider](./provider.md)），`baseUrl` 是端点根、`apiKey` 为空表示端点免鉴权（不发鉴权头）、`model` 是请求里下发的模型 id。daemon 启动时解析默认条目（config 优先，`KCLAW_LLM_BASE_URL` / `KCLAW_LLM_API_KEY` / `KCLAW_LLM_MODEL` 环境变量补空）。`contextWindow` 参与压缩 budget 的 min 解析、`maxOutput` 随请求下发 max_tokens（见 [compaction](./compaction.md)）；`promptCache`（`"auto"` \| `"off"`，默认 auto）控制适配器是否给请求加提示词缓存标记，`off` 用于对陌生字段返回 400 的端点，非法值回退 auto 并告警（见 [provider](./provider.md)） |
+| `providers.entries` | `{}` | `Record<名, { format?, baseUrl, apiKey, model, script?, contextWindow?, maxOutput?, promptCache? }>`。一个条目是一个可直连的端点加它服务的那个模型：`format` 选线格式（`openai` = OpenAI 兼容 chat-completions，默认；`anthropic` = Anthropic Messages；`scripted` = 脚本化，模型回应来自本机 JS 脚本，`script` 字段是脚本路径，三者见 [provider](./provider.md)），`baseUrl` 是端点根、`apiKey` 为空表示端点免鉴权（不发鉴权头）、`model` 是请求里下发的模型 id。daemon 启动时解析默认条目（config 优先，`KCLAW_LLM_BASE_URL` / `KCLAW_LLM_API_KEY` / `KCLAW_LLM_MODEL` 环境变量补空）。`contextWindow` 参与压缩 budget 的 min 解析、`maxOutput` 随请求下发 max_tokens（见 [compaction](./compaction.md)）；`promptCache`（`"auto"` \| `"off"`，默认 auto）控制适配器是否给请求加提示词缓存标记，`off` 用于对陌生字段返回 400 的端点，非法值回退 auto 并告警（见 [provider](./provider.md)） |
 | `providers.timeoutMs` | `300000` | 单次 LLM 请求超时（`DEFAULT_LLM_TIMEOUT_MS`） |
 | `permissions.allow` / `deny` | `[]` / `["bash:sudo*", "bash:rm -rf*"]` | 权限规则，见 [permissions](./permissions.md) |
 | `permissions.confirmTimeoutMs` | `300000` | 人工确认的等待上限，超时按拒绝处理 |
@@ -104,7 +104,7 @@ export function resolvePaths(home?: string): KclawPaths
 
 团队协作的状态目录在工作区 `.kclaw/teams/<队名>/`（团队记录 + 组员名单 + 收信箱）与 `.kclaw/tasks/<队名>/`（任务快照 + 进行中锁），与项目档权限规则共用 `.kclaw` 根；目录结构、对账与崩溃恢复语义见 [agent-team](./agent-team.md)。
 
-读（`loadConfig(paths)`）：`config.json` 存在 → 按 JSON 解析；缺失或内容为空 → 返回默认值的克隆。解析失败抛出错误（`invalid json in <path>: ...`），内容不是对象映射也抛出错误；其余 → `deepMerge(默认值克隆, 文件内容)`，随后合并 `credentials.json` 里的密钥（见设计决策：凭据文件优先）。合并之后只有以下几处做结构校验，非法值都按字段回退并告警一行：`permissions` 整节不是映射时回退默认节、`permissions.defaultMode` 非五档时回退到 `"default"`；压缩阈值线经 `validateWaterlineConfig` 校验（触发四线整组、省略线单独，见 [compaction](./compaction.md)）；`providers.entries.*.promptCache` 非 `"auto"`/`"off"` 时回退 auto；`team.*` 各上限非正整数时回退默认；skills 两节（evolution/curator）逐字段校验；`daily` 整节不是映射时回退默认节，`daily.hour` 越出 0-23（负整数是合法的关闭表达）或 `daily.intervalDays` 非正整数时回退默认；`server.port` 越出 1-65535 时回退到临时端口；`goals.judge` 不是字符串时回退到会话模型。其余字段不校验：多余字段原样保留，字段类型写错要到使用方读取时才暴露。
+读（`loadConfig(paths)`）：`config.json` 存在 → 按 JSON 解析；缺失或内容为空 → 返回默认值的克隆。解析失败抛出错误（`invalid json in <path>: ...`），内容不是对象映射也抛出错误；其余 → `deepMerge(默认值克隆, 文件内容)`，随后合并 `credentials.json` 里的密钥（见设计决策：凭据文件优先）。合并之后只有以下几处做结构校验，非法值都按字段回退并告警一行：`permissions` 整节不是映射时回退默认节、`permissions.defaultMode` 非五档时回退到 `"default"`；压缩阈值线经 `validateWaterlineConfig` 校验（触发四线整组、省略线单独，见 [compaction](./compaction.md)）；压缩实现档经 `validateCompactStrategyConfig` 硬校验——`compactStrategy` 非法或 single 两占比越界时直接抛错、daemon 拒绝启动（"从不抛错"纪律的有意破例，理由见 [compaction](./compaction.md) 的配置节）；`providers.entries.*.promptCache` 非 `"auto"`/`"off"` 时回退 auto；`team.*` 各上限非正整数时回退默认；skills 两节（evolution/curator）逐字段校验；`daily` 整节不是映射时回退默认节，`daily.hour` 越出 0-23（负整数是合法的关闭表达）或 `daily.intervalDays` 非正整数时回退默认；`server.port` 越出 1-65535 时回退到临时端口；`goals.judge` 不是字符串时回退到会话模型。其余字段不校验：多余字段原样保留，字段类型写错要到使用方读取时才暴露。
 
 写（`saveConfig(paths, config)`）：把**深合并后的整份 config** 拆成两份写入（含全部默认字段，首次生成的 `config.json` 也包含全部字段）：密钥字段（provider apiKey、tavilyApiKey）先写进 `credentials.json`，其余整文件原子重写到 `config.json`（密钥位置留空串），两个文件的权限都是 0600；凭据文件**始终**重写（含空对象，provider 删除后 key 同步离开磁盘）。两份都走 `writeFileAtomic`（`storage/atomic.ts`：先以指定权限写 `<path>.tmp` 再 rename，POSIX 同目录 rename 是原子的）。MCP server 不经 `saveConfig` 写入，唯一管理源是全局 `mcp.json` 与各项目的 `.kclaw/mcp.json`（见 [mcp](./mcp.md)）。CLI wizard 自己不写配置文件，它经 daemon 的 `/providers` 路由保存，最终也是这里的 `saveConfig`（见 [onboarding](../cli/onboarding.md)）。
 
@@ -322,7 +322,7 @@ HTTP 出口与展示见 [http-api](../server/http-api.md) 的 `GET /usage` 与 [
 
 ## 限制
 
-- **config 按字段校验，没有整体 schema**：文件级语法错误（JSON 解析失败、根不是映射）启动即抛出错误；少数会写进事件流或影响 daemon 能否运行的字段在加载时逐字段校验（`permissions` 整节与 `defaultMode`、压缩阈值线、`providers.entries.*.promptCache`、`team.*`、skills 两节、`server.port`、`goals.judge`，非法值回退到默认并告警一行，清单见上文"config.json 全量字段"之后的读取说明）；其余字段不做结构校验，写错类型要到运行时的读取处才以意外方式失败。
+- **config 按字段校验，没有整体 schema**：文件级语法错误（JSON 解析失败、根不是映射）启动即抛出错误；少数会写进事件流或影响 daemon 能否运行的字段在加载时逐字段校验（`permissions` 整节与 `defaultMode`、压缩阈值线、压缩实现档（`compactStrategy` 与 single 两占比非法时抛错拒绝启动，其余校验都是回退默认）、`providers.entries.*.promptCache`、`team.*`、skills 两节、`server.port`、`goals.judge`，除注明抛错的以外都回退到默认并告警一行，清单见上文"config.json 全量字段"之后的读取说明）；其余字段不做结构校验，写错类型要到运行时的读取处才以意外方式失败。
 - **SQLite 未开 WAL**：cron.db、记忆的 `vectors.db`（每项目与全局各一个）与 usage.db 都用默认日志模式。单 daemon 进程同步访问（better-sqlite3）下安全；多进程并发写同一个 home 是明确不支持的用法。进程内的同一个 vectors.db 也只有 MemoryPipeline 一个连接（检索方借用句柄）。
 - **KCLAW_HOME 只在 `resolvePaths` 读取一次**：核心层不缓存，但各调用方持有自己的解析结果；daemon 启动后改环境变量不影响已创建的路径。
 
