@@ -5,6 +5,62 @@ All notable changes to kclaw are documented in this file. The format is based on
 [semantic versioning](https://semver.org/) — note that the 0.x series makes no
 compatibility promises.
 
+## [0.9.0] - 2026-11-30
+
+### Added
+
+- **Eval system** — `kclaw eval run` drives a whole evaluation session from
+  one command: it creates an exclusive eval home outside the repo, launches
+  one daemon per combination (variant × entry) with a config readback
+  comparison against what was written, and for each trial assembles an
+  exclusive workspace, runs sandboxed setup, submits through the run
+  lifecycle state machine (timeout, cancel race check, grace window),
+  grades sandboxed, extracts metrics from the session event file and rewrites
+  the record atomically. Reports land in `evals/reports/` with a
+  previous-run verdict column and a two-step lookback command. Ships with a
+  task library (a self-check task and a compaction ablation example) and
+  `eval.config.toml` for per-library settings (trials, entries, grader
+  timeout, cancel grace, home retention).
+- **Switchable compaction strategies** — `sessions.compactStrategy`
+  selects the implementation: `waterline` (the current five-line behaviour,
+  byte-identical), `single` (one threshold, one synchronous check per
+  request — the naive ablation baseline) or `off` (no compaction — the
+  mechanism-total-contribution baseline). A new builtin-only hook position
+  `pre-request` carries the single check. Strategy keys are hard-validated
+  at load.
+- **Scripted provider format** — a third wire format for
+  `providers.entries`: the entry points at a local JS script that
+  default-exports `(req, state) => LlmStreamEvent[]`, producing model
+  responses without a network. Cursor semantics live in the per-client
+  state bag, so a fresh client per run replays from segment 0, and
+  background chains (autonaming, compaction summaries) reach the same
+  client. Daemon startup hard-validates scripted entries.
+- **Sandbox read masks** — `sandbox.maskReadPaths` hides paths from the
+  sandboxed process: Seatbelt inserts deny rules before the broad read
+  allow, and bwrap masks directories with an empty tmpfs and single files
+  with `/dev/null`. The eval home uses it to hide the task library root and
+  its own token file. One empirical constraint is recorded in code: a
+  masked directory must never contain the workspace (deny wins over allow
+  regardless of order).
+
+### Fixed
+
+- Eval runner hardening across two review rounds: a reused home stops the
+  daemon left behind before the first combination; variant config validation
+  is bound to the config type and checks table shape at any depth (a scalar
+  where a table belongs used to survive until daemon startup); same-name
+  variants must carry identical configs and become one shared arm;
+  `--model` entries keep every behaviour field of the source entry;
+  readback comparison loads the written config through the daemon's own
+  loader (silently reset values now stop the run instead of passing);
+  the orphan sweep identifies the daemon by the exact `--home` argument
+  with a realpath comparison; reports average only over effective trials;
+  and trial durations are real values from persisted event timestamps.
+- A stray seatbelt comment now states the real masking constraint, and the
+  Model page no longer offers a scripted format option that could never
+  produce a valid entry (scripted entries belong to eval configs).
+
+
 ## [0.8.0] - 2026-11-23
 
 ### Added
