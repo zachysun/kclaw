@@ -43,12 +43,12 @@ export function resolvePaths(home?: string): KclawPaths
 | `<home>/attachments/<id>/` | 附件外存目录（每会话一个子目录） | server 上传路由 `routes/attachments.ts`；运行时只读挂载 |
 | `<home>/spill/` | 工具输出溢出目录：bash / web_fetch / grep / glob 截断输出时，把捕获到的全量输出写到这里，给模型的截断视图附带 fs_read 定位行；后台进程（bash run_in_background）的输出也流式写在这里（`proc-<id>.txt`，文件偏移即 process_output 的游标；同样以 10 MiB 为上限，到达后停止记录、追加一行上限说明，进程照常运行） | core `tools/spill.ts`（单文件上限 10 MiB，超出部分不保留）；目录在权限引擎 readRoots 内，`fs_read` 可直接读 |
 | `<home>/process-notices.jsonl` | 后台进程通知日志：进程**注册时**即追加一条 running 行（进程正在运行这一事实先于任何结算写入文件），进程结算时追加结果行，通知投递成功后重写删除已送达的行；daemon 重启时按进程去重后接管：结算行优先于 running 行（同一进程有两行时只认结算行），只有 running 行且进程还活着的重新进入注册表继续跟踪，已停止的补发一条合成通知（退出码未知）；行重写失败保留原文，下一次重启再试一次 | core `process/registry.ts` |
-| `<home>/logs/` | 日志目录；当前写入方是 MCP：stdio server 的 stderr 持续读出写入 `logs/mcp/<server>.log`（0600，单文件上限 1 MB（1,000,000 字节），见 [mcp](./mcp.md)） | McpManager（`stderrLogDir`） |
+| `<home>/logs/` | 日志目录：`logs/daemon.log` 记录经 CLI 分叉启动的 daemon 进程 stdout/stderr（追加写入，见 [daemon](../server/daemon.md)）；`logs/mcp/<server>.log` 记录 MCP stdio server 的 stderr（0600，单文件上限 1 MB（1,000,000 字节），见 [mcp](./mcp.md)） | CLI `spawnDaemon`（`daemon.log`）与 McpManager（`stderrLogDir`） |
 | `<home>/search.db` | 跨会话消息全文索引（SQLite FTS5，`history_search` 与 `GET /search` 的检索数据来源，见 [tools](./tools.md)） | HistorySearchIndex（daemon 组装，随消息实时写入 + 启动回填） |
 | `<home>/daemon.json` | daemon 存活标识（server 侧） | `launchDaemon` |
 | `<home>/token` | daemon 鉴权 token（server 侧） | `loadOrCreateToken` |
 
-补充三点：`logs` 目录当前的写入方是 MCP 的 stdio server stderr 日志（`logs/mcp/`，见 [mcp](./mcp.md)）。`attachments` 由上传路由写入，由权限引擎的 readRoots 与附件挂载读取，见 [run-manager](../server/run-manager.md)。`spill` 是尽力而为的写入：写入失败时静默退回为只有截断的输出；每份溢出文件写入时计算 SHA-256 随定位行记录在工具结果里（`sha256=<摘要>`，副本被改动可对照发现；部分保留的副本对保留部分取摘要）。溢出文件按 mtime 过期清理：`sessions.spillRetentionDays`（默认 `0` = 永不清理），daemon 每小时扫描一次（`server/src/session-retention.ts`）。清理只看文件修改时间、不看文件名：目录里的所有普通文件（包括后台进程的输出文件 `proc-<id>.txt`）都按同一保留期判定；单个文件判定或删除失败就跳过，下次扫描再试；目录不存在时不做任何处理。
+补充三点：`logs` 目录当前有两个写入方：CLI 分叉启动 daemon 时把进程 stdout/stderr 追加写入 `logs/daemon.log`（见 [daemon](../server/daemon.md) 与 [eval](../cli/eval.md)），McpManager 把 stdio server 的 stderr 写入 `logs/mcp/`（见 [mcp](./mcp.md)）。`attachments` 由上传路由写入，由权限引擎的 readRoots 与附件挂载读取，见 [run-manager](../server/run-manager.md)。`spill` 是尽力而为的写入：写入失败时静默退回为只有截断的输出；每份溢出文件写入时计算 SHA-256 随定位行记录在工具结果里（`sha256=<摘要>`，副本被改动可对照发现；部分保留的副本对保留部分取摘要）。溢出文件按 mtime 过期清理：`sessions.spillRetentionDays`（默认 `0` = 永不清理），daemon 每小时扫描一次（`server/src/session-retention.ts`）。清理只看文件修改时间、不看文件名：目录里的所有普通文件（包括后台进程的输出文件 `proc-<id>.txt`）都按同一保留期判定；单个文件判定或删除失败就跳过，下次扫描再试；目录不存在时不做任何处理。
 
 ---
 

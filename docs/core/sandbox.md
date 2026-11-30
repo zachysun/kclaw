@@ -19,6 +19,7 @@ export interface SandboxConfig {          // config.json 的 sandbox 节
   writeRoots: string[]                    // 追加写白名单（realpath 形态），默认 []
   network?: "allow" | "deny"              // 沙箱内网络开关，默认 "allow"；deny 时 bash 子进程
                                           // 不可建出站/入站连接（web 工具在 daemon 进程内执行、不受影响）
+  maskReadPaths?: string[]                // 读遮蔽路径列表（评测专用，日常不设；遮蔽目录不得包含 workspace）
 }
 
 export interface BashSandboxSpawn {      // spawn 契约；组首不变量写在 interface 文档里

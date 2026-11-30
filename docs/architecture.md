@@ -60,7 +60,7 @@ graph TD
 
 **server**（入口 `packages/server/src/index.ts`）：`app.ts`（createApp 组装）、`daemon.ts`（launchDaemon）、`auth.ts`（token 鉴权）、`run.ts`（RunManager 队列状态机；单次 run 的组装在 core 的 `executeRun`）、`subagent.ts`（subagent 派生：子会话创建、状态行与确认转发，见 [subagents](./core/subagents.md)）、`team.ts`（团队宿主：身份反查、收信箱投递、自动派活、面板，见 [agent-team](./core/agent-team.md)）、`goal-loop.ts`（/goal 目标循环主机：空闲边缘驱动、验收命令、判定器与续轮，见 [goal](./core/goal.md)）、`command-check.ts`（WS 命令帧的唯一校验点）、`ws.ts`（/ws 协议）、`scheduler-tick.ts`（定时调度 tick）、`memory-scheduler.ts`（记忆调度器：定时 + 跟随保底触发 + 夜间沉淀 + 日报调度）、`skill-scheduler.ts`（技能进化的跟随检查处理方，见 [skills](./core/skills.md)）、`skill-curator.ts`（技能 curator 的每日闲时扫描宿主：陈旧标记与归档，见 [skills](./core/skills.md)）、`session-retention.ts`（spill 目录保留期清理宿主：每小时按文件 mtime 删除存放超过 `sessions.spillRetentionDays` 天的文件，默认 0 = 不清理，见 [storage](./core/storage.md)）、`host-kit.ts`（常驻宿主共享组件：定时宿主的"立即首扫 + interval + 进行中任务记录 + 停机等待"，与两调度器共用的空闲判定 `followGateDue`、skill curator 与记忆夜间沉淀共用的每日一次判定 `dailyGateDue`、记忆日报调度共用的每 N 天一次判定 `intervalGateDue`；goal 循环等无定时器宿主只用其中的进行中记录）、`mcp-projects.ts`（项目发现：从会话记录现算已知项目集合、逐项目注册两阶段配置 watch、每 60s 同步一次，见 [mcp](./core/mcp.md)）、`project-mcp-watch.ts`（项目层 mcp.json 的两阶段文件监视，与 mcp-projects 配套）、`history-search.ts`（history_search 工具与 `/search` 路由共用的检索实现：索引召回 + 标题解析 + 回收站过滤）、`session-fork.ts`（会话 fork 宿主：空闲判定、调 core 原语复制历史、新会话标题与 meta，见 [storage](./core/storage.md)）、`chore-usage.ts`（后台 LLM 调用花费的用量记录）、`feishu/`（飞书频道：频道逻辑 + 传输接入口 + 飞书 SDK 的薄封装，见 [feishu-channel](./server/feishu-channel.md)）、`routes/`（sessions/changes/attachments/cron/config/providers/fs/usage/memory/skills/hooks/permissions/mcp/channel/search 十五组路由）。
 
-**cli**（入口 `packages/cli/src/index.ts`）：commander 命令树（默认进 chat）；`chat.ts`（REPL 编排：连接、订阅、帧泵、重连、slash 注册表、Ctrl+C 升级，显示与收键交给表面）、`chat-surface.ts`（两个终端表面的公共接口）、`chat-readline.ts`（readline 表面：管道与非全 TTY 终端）、`tui/`（ink TUI：stdin 与 stdout 都是终端时的流式界面）、`run-cmd.ts`（一次性的 `kclaw run`）、`run-input.ts`（run 的 stdin 四种状态）、`run-lifecycle.ts`（run 的生命周期：哪些帧属于本次、何时结束、只停止自己的那一次）、`run-output.ts`（run 的三种输出格式）、`frame-view.ts`（daemon 帧到显示内容的归类，chat 两个表面与 run 共用）、`surface-cards.ts`（确认卡/问题卡的选项、裁决行与自动应答行文案正本，readline 表面、ink 卡片与 run 渲染共用）、`color.ts`（颜色判定与第三方颜色库的环境变量）、`client.ts`（KclawClient 与订阅辅助）、`daemon-ctl.ts`（daemon 检测/启动/停止）、`slash.ts`（slash 命令实现）、`session-list.ts`（`kclaw session list` 表格）、`text-width.ts`（终端显示宽度）、`mime.ts`（附件 MIME 推断）、`usage-error.ts`（用法错误）、`wizard.ts`（首次配置 wizard，经由 daemon 检测与保存）、`web-cmd.ts`（`kclaw web` 子命令）。
+**cli**（入口 `packages/cli/src/index.ts`）：commander 命令树（默认进 chat）；`chat.ts`（REPL 编排：连接、订阅、帧泵、重连、slash 注册表、Ctrl+C 升级，显示与收键交给表面）、`chat-surface.ts`（两个终端表面的公共接口）、`chat-readline.ts`（readline 表面：管道与非全 TTY 终端）、`tui/`（ink TUI：stdin 与 stdout 都是终端时的流式界面）、`run-cmd.ts`（一次性的 `kclaw run`）、`run-input.ts`（run 的 stdin 四种状态）、`run-lifecycle.ts`（run 的生命周期：哪些帧属于本次、何时结束、只停止自己的那一次）、`run-output.ts`（run 的三种输出格式）、`eval-cmd.ts`（题库驱动的端到端评测运行器 `kclaw eval run`，见 [eval](./cli/eval.md)）、`frame-view.ts`（daemon 帧到显示内容的归类，chat 两个表面与 run 共用）、`surface-cards.ts`（确认卡/问题卡的选项、裁决行与自动应答行文案正本，readline 表面、ink 卡片与 run 渲染共用）、`color.ts`（颜色判定与第三方颜色库的环境变量）、`client.ts`（KclawClient 与订阅辅助）、`daemon-ctl.ts`（daemon 检测/启动/停止）、`slash.ts`（slash 命令实现）、`session-list.ts`（`kclaw session list` 表格）、`text-width.ts`（终端显示宽度）、`mime.ts`（附件 MIME 推断）、`usage-error.ts`（用法错误）、`wizard.ts`（首次配置 wizard，经由 daemon 检测与保存）、`web-cmd.ts`（`kclaw web` 子命令）。
 
 **web**（入口 `packages/web/src/main.tsx`）：十二个视图（chat/cron/audit/usage/trash/memory/daily/skills/permissions/mcp/model/channel）加 `chat/`（对话视图：消息视图状态机、工具卡/UI 卡渲染、composer 都在这里）、`sessions/`（侧栏会话列表、回收站视图、目录选择器 DirectoryPicker）、`changes/`（改动抽屉）、`daily/`（日报视图）、`ui/`（IconButton 等通用小组件）、共享层 `api.ts`（HTTP 客户端）、`daemon-clients.ts`（api/ws 工厂与会话级拉取骨架）、`ws.ts`（WS 客户端与重连）、`token.ts`（token 引导）、`toast.tsx`（全局通知浮层）、`theme.ts` + `themes/`（主题注册表，见 [themes](./web/themes.md)）、`events.ts`（跨视图窗口事件名）、离线外壳（`sw.js`/manifest/`offlineBanner.tsx`）。
 
@@ -80,7 +80,7 @@ graph TD
 **客户端如何启动 daemon。** 任何客户端命令都先经 `KclawClient.connect()` → `ensureDaemon()`（`packages/cli/src/daemon-ctl.ts`），按检测结果分三种情况处理：
 
 - `daemon.json` 记录健康 → 直接使用。
-- 文件还在、`/health` 不通且进程号对应的进程已终止（系统返回 ESRCH）→ 判定记录失效，重新分叉启动一个 daemon（detached、stdio ignore、unref，目标脚本由 `resolveServerBin()` 解析到 `packages/server/bin/kclaw-server.mjs`），然后轮询等它健康（总 budget 5 秒、间隔 250 毫秒、单次检测超时 1 秒）。
+- 文件还在、`/health` 不通且进程号对应的进程已终止（系统返回 ESRCH）→ 判定记录失效，重新分叉启动一个 daemon（detached、unref，stdout/stderr 追加写入 `<home>/logs/daemon.log`，目标脚本由 `resolveServerBin()` 解析到 `packages/server/bin/kclaw-server.mjs`），然后轮询等它健康（总 budget 5 秒、间隔 250 毫秒、单次检测超时 1 秒）。
 - 进程还活着但不健康 → 只等待，不重复启动，防止把同一个 daemon 启动出第二份。
 
 **daemon 如何宣告就绪。** `launchDaemon` 第一步以 `wx` 独占模式认领 `<home>/daemon.json`（先写入占位内容 `{port: 0, pid, startedAt, starting: true}`；发现存活 pid 就拒绝二次启动，发现 pid 对应的进程已终止则回收文件重新认领），监听成功后回填 `{port, pid, startedAt}`；启动脚本同时向 stdout 打一行 `{"port":<port>}` 供启动方读取。
@@ -258,8 +258,9 @@ sequenceDiagram
 - [agent-team](./core/agent-team.md)：agent 团队（组长 + 组员、收信箱投递、任务板协作）
 - [goal](./core/goal.md)：/goal 目标循环（独立判定器、验收命令、硬性上限）
 - [skills](./core/skills.md)：技能机制（渐进披露、双作用域、指定隐式包装、暂存制的技能进化）
-- [hooks](./core/hooks.md)：hook 系统（14 位置网格、HookChain 注册接口、用户文件装载、内置 hook 清单）
+- [hooks](./core/hooks.md)：hook 系统（15 位置网格、HookChain 注册接口、用户文件装载、内置 hook 清单）
 - [storage](./core/storage.md)：`<home>` 布局、config 与 usage.db 用量记录
 - [webui](./web/webui.md)：WebUI 视图、token 引导与 PWA 外壳
 - [cli](./cli/cli.md)：REPL 渲染契约与断线重连
+- [eval](./cli/eval.md)：题库驱动的端到端评测运行器（`kclaw eval run`）
 - [client-http](./core/client-http.md)：CLI/WebUI 共享的 HTTP 请求模块（`@kclaw/core/client-http`）

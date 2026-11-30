@@ -200,7 +200,7 @@ token 的处理：页面获取 token 后存入浏览器本地存储并从地址�
 | `attachments/` | 附件（WebUI/CLI 上传的文件保存在这里） |
 | `spill/` | 工具输出被截断时的完整副本 |
 | `commands/` | 自定义 slash 命令（*.md） |
-| `logs/` | 日志 |
+| `logs/` | 日志（`daemon.log` 为 daemon 进程输出，`mcp/` 为 MCP 服务 stderr） |
 
 > [!TIP]
 > 备份或搬家时，复制这个目录即可。搬完想确认会话文件没有缺损或被改动，运行 `kclaw session verify --all`：每个会话打印一行校验结论，有断裂的会话以 `✗` 开头并给出行号（机制见 [storage](./core/storage.md) 的「事件流哈希链」）。

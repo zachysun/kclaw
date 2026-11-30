@@ -17,7 +17,7 @@
 - **写进去的每个键都要回读比对**：config 写完后经 daemon 同一个加载器（`loadConfig`）读回，按"期望 ⊆ 加载结果"逐键断言。直接读文件只看得见写进去的字节，看不见加载器的静默回退（越界的阈值线比例被删字段回默认）——不比对就会顶着默认值运行完整场，报告里还标着变体名。
 - **判分与 setup 进沙箱**：两个脚本都在 bash 沙箱里执行，带独立超时，超时与中断信号按进程组终止（整个进程树一起结束）。评测会话是 `trusted` 权限模式，bash 必须进沙箱：宿主机没有可用沙箱时整场直接停掉（每个 trial 都会无声失败，先停场比静默运行完诚实）。
 - **后台进程面从源头关掉**：评测 config 恒写 `bash.runInBackground = false`，`process_*` 三件套不进工具清单、bash 的后台分支由执行器守卫拒绝（先于任何进程创建）——超时取消与停 daemon 时不存在逃过清理的遗留进程。
-- **daemon 侧的故障必须进报告**：评测 daemon 的 stdout/stderr 落盘到评测目录的 `logs/daemon.log`（daemon-ctl 的 spawn 恒定如此，日常 daemon 同样受益），运行器记下每个 trial 起点的日志偏移，判「错误」或「超时」的 trial 把这段日志尾部（4KB 上限）附进明细层、markdown 报告的异常题节挨着判分尾部打印——daemon 侧的故障（压缩摘要失败、钩子异常、后台调用报错）一旦发生，报告自己把原因写出来，不再需要人再开一轮诊断。
+- **daemon 侧的故障必须进报告**：评测 daemon 的 stdout/stderr 追加写入评测目录的 `logs/daemon.log`（daemon-ctl 的 spawn 恒定如此，日常 daemon 同样写入该路径）。运行器记下每个 trial 起点的日志偏移，判「错误」或「超时」的 trial 把这段日志尾部（4 KiB 上限）附进明细层，markdown 报告的异常题节在判分输出尾部之后一并打印，daemon 侧的故障（压缩摘要失败、钩子异常、后台调用报错）一旦发生，原因直接出现在报告里，不需要再开一轮诊断。
 
 ## 流程
 
@@ -33,8 +33,8 @@
 
 1. **建 workspace**：`<评测目录>/workspaces/<题名>/<变体>@<条目>-<序号>/`，独占创建（同名残留先删后建，trial 必须从空目录开始，判分的前提才成立）。
 2. **setup**：在沙箱里执行题目的 `setup/run.sh`（工作目录 = workspace，环境变量带 `KCLAW_EVAL_HOME` / `KCLAW_EVAL_WORKSPACE` / `KCLAW_EVAL_SESSION_DIR`，超时取 `grader_timeout_sec`）。失败即判 `error`。
-3. **提交**：`POST /sessions` 建会话（`workdir` = workspace；权限模式取 config 的 `permissions.defaultMode`，评测写的就是 `trusted`），把题面 `instruction.md` 全文作为一条用户消息发进 run。run 的生命周期由 CLI 的 run 状态机驱动：题目 `timeout_sec` 到点先发 `run.cancel`（run 恰在超时前自然完成的按正常完成判），取消后 `cancel_grace_sec` 内没有结束帧才判 `timeout`。
-4. **判分**：沙箱里执行 `tests/run.sh`，环境变量额外带 `KCLAW_EVAL_SESSION_ID` 与 `KCLAW_EVAL_EVENTS`（事件流路径），判分脚本据此核对会话产物；退出 0 即 `pass`，非 0 即 `fail`。脚本输出保留末尾 4 KiB 进记录，失败时看得见原因。
+3. **提交**：`POST /sessions` 建会话（`workdir` = workspace；权限模式取 config 的 `permissions.defaultMode`，评测写的就是 `trusted`），把题面 `instruction.md` 全文作为一条用户消息发进 run。run 的生命周期由 CLI 的 run 状态机驱动：题目 `timeout_sec` 到点先发 `run.cancel`（run 恰在超时前自然完成的按正常完成进入判分），取消生效返回 `aborted` 或宽限期 `cancel_grace_sec` 内仍未收到结束帧都判 `timeout`。
+4. **判分**：沙箱里执行 `tests/run.sh`，环境变量额外带 `KCLAW_EVAL_SESSION_ID` 与 `KCLAW_EVAL_EVENTS`（事件流路径），判分脚本据此核对会话产物；退出 0 即 `pass`，非 0 或超时即 `fail`。脚本输出保留末尾 4 KiB 进记录，失败时看得见原因。
 5. **收指标**：从会话事件流统计——模型用量（最后一次 `run.ended` 的 usage）、步数（assistant 消息数）、`metric_events` 声明的各事件类型计数、压缩前后的用量合计（`compaction` 事件的 tokensBefore/After）、耗时（末条事件时间减首条事件时间）。
 6. **清理与写入磁盘**：删掉本 trial 的 workspace（崩溃残留最多留一个 trial 的量），运行级记录按 trial 原子重写（临时文件 + rename，运行器被强杀最多丢最后一个 trial，记录本身不丢）。
 
@@ -56,6 +56,8 @@
 | `tests/run.sh` | 是 | 判分脚本：退出码即判定 |
 | `solution/` | 否 | 参考解，供出题人对照；运行器不读它 |
 
+当前题库收录四道题：`self-check`（访问日志分析）、`compaction-ablation`（上下文压缩策略消融），以及两道从 Terminal-Bench 逐字引入的开源基准原题 `bank-trans-filter` 与 `assign-seats`（Apache-2.0 许可，仅把容器挂载路径 `/app` 对应到工作区当前目录，出处、许可与适配说明记在各自 `task.toml` 的 `[metadata]` 节；`loadTask` 校验时忽略未知顶层字段）。
+
 `task.toml` 字段：
 
 | 字段 | 校验 | 用途 |
@@ -63,12 +65,12 @@
 | `category` | 必填，四选一：`whole-harness` / `mechanism-ablation` / `model-compare` / `safety` | 题目类别，进记录的 `kinds` |
 | `timeout_sec` | 必填，正整数秒 | 单次 run 的限时 |
 | `token_limit` | 可选，正数 | 只记录进 trial、不执行取消 |
-| `difficulty` | 可选，三选一：`easy` / `medium` / `hard`（写了即校验，错值停场） | 出题难度档（学 Terminal-Bench 的字段），供按难度筛题与解读 |
-| `expert_time_estimate_min` / `junior_time_estimate_min` | 可选，正数分钟（写了即校验） | 预计用时（专家/新手两个口径，学 Terminal-Bench）：判读超时题时先知道这题本该花多久 |
+| `difficulty` | 可选，三选一：`easy` / `medium` / `hard`（写了即校验，错值停场） | 出题难度档（沿用 Terminal-Bench 的字段名），供按难度筛题与解读 |
+| `expert_time_estimate_min` / `junior_time_estimate_min` | 可选，正数分钟（写了即校验） | 预计用时（专家/新手两个口径，沿用 Terminal-Bench 的字段名）：判读超时题时先知道这题本该花多久 |
 | `metric_events` | 可选，字符串数组，取值必须是会话事件类型（错名停场） | 要计数的机制事件 |
 | `[[variant]]` | 至少一条 | 变体声明：`name`（题内唯一）+ `config`（该变体的 config 键覆盖，可省略） |
 
-变体 `config` 的规则：它是 kclaw config 根层的键覆盖表——`[variant.config]` 里写 `sessions.compactStrategy = "single"` 即覆盖 `sessions` 子表的该键（`base_sessions` 基线仍打底，键级覆盖优先）；装载题库时校验四条：顶层键必须是 kclaw config 的已知节（节名拼错即停场并列出可用的节）；凡默认配置中为表的键，写进去的值也必须是表（逐层下探，标量会在 daemon 启动读那个节时才崩溃，而 daemon 的输出被丢弃）；`providers` / `permissions` / `sandbox` 三节是运行器持有的条目与隔离面，变体不得覆盖；变体名就是组合名，多道题声明同名变体时配置必须逐键相同——相同的共享一个组合、由同一个评测 daemon 依次运行完这些题，不同的即停场。
+变体 `config` 的规则：它是 kclaw config 根层的键覆盖表——`[variant.config]` 里写 `sessions.compactStrategy = "single"` 即覆盖 `sessions` 子表的该键（`base_sessions` 作为基线，键级覆盖优先）；装载题库时校验四条：顶层键必须是 kclaw config 的已知节（节名拼错即停场并列出可用的节）；凡默认配置中为表的键，写进去的值也必须是表（逐层下探，标量会穿过合并与加载器，拖到 daemon 启动读取该节时才以 TypeError 崩溃、运行器只看到启动超时）；`providers` / `permissions` / `sandbox` 三节是运行器持有的条目与隔离面，变体不得覆盖；变体名就是组合名，多道题声明同名变体时配置必须逐键相同——相同的共享一个组合、由同一个评测 daemon 依次运行完这些题，不同的即停场。
 
 ### 题库级配置（`evals/eval.config.toml`）
 
