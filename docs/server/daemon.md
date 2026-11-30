@@ -328,7 +328,7 @@ rmSync(<home>/daemon.json)          // 只有全部成功才删
 ### CLI 侧的 pid 校验与 stop（daemon-ctl.ts）
 
 - `readDaemonJson(home)`：解析 `{port, pid, startedAt}`；pid 必须是**正整数**（pid 0 会让 `process.kill(0,…)` 向整个进程组发信号）；不合法视同文件不存在。
-- `ensureDaemon`（检测/重启）：daemon.json 健康（`GET /health` 可访问）→ 直接使用；文件在、health 不可访问、pid 已终止（`process.kill(pid, 0)` 抛出 ESRCH）→ 判定失效，stderr 提示 "stale daemon.json, respawning" 后 `spawnDaemon` 分叉启动（detached、stdio ignore、unref，目标 `resolveServerBin()` 解析到 `packages/server/bin/kclaw-server.mjs`）；pid 存活但不健康 → 仅在 5 秒 budget 内轮询等待（250ms 间隔），**绝不在 pid 存活时再次启动**（否则会同时出现两个 daemon）。
+- `ensureDaemon`（检测/重启）：daemon.json 健康（`GET /health` 可访问）→ 直接使用；文件在、health 不可访问、pid 已终止（`process.kill(pid, 0)` 抛出 ESRCH）→ 判定失效，stderr 提示 "stale daemon.json, respawning" 后 `spawnDaemon` 分叉启动（detached、unref，stdout/stderr 追加进 `<home>/logs/daemon.log`——daemon 侧的故障（压缩摘要失败、钩子异常、启动问题）不再随 stdio 丢弃而无从对证；评测运行器会把错误/超时 trial 期间的日志尾部带进记录与报告，目标 `resolveServerBin()` 解析到 `packages/server/bin/kclaw-server.mjs`）；pid 存活但不健康 → 仅在 5 秒 budget 内轮询等待（250ms 间隔），**绝不在 pid 存活时再次启动**（否则会同时出现两个 daemon）。
 - `stopDaemon`：对 daemon.json 的 pid 发 SIGTERM（ESRCH 视为已终止，继续清理）→ 轮询直到端口拒绝连接（budget 5 秒）→ budget 耗尽而 `/health` 仍应答 → 抛出 `停止失败：daemon 仍在响应端口 <port>（pid <pid>）` 且**不删除 daemon.json**（进程仍在运行，删除文件会让它从此无法被找到或停止；CLI 把错误打到 stderr、以退出码 1 结束）；否则删除文件并返回 "stopped"。
 
 ## 限制

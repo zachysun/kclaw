@@ -11,10 +11,11 @@
  * is exactly where tests run it from (`node <repo>/packages/cli/dist/...`).
  */
 import { spawn } from "node:child_process"
-import { existsSync, readFileSync, rmSync } from "node:fs"
+import { closeSync, existsSync, openSync, readFileSync, rmSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { resolvePaths } from "@kclaw/core"
 import { originalEnv } from "./color.js"
 
 /** The daemon only ever binds loopback (127.0.0.1). */
@@ -133,13 +134,27 @@ function pidAlive(pid: number): boolean {
   }
 }
 
-/** Detached respawn: the child outlives the CLI (stdio ignored, unref'd). */
+/**
+ * Detached respawn: the child outlives the CLI, unref'd. Its stdout/stderr
+ * append to `<home>/logs/daemon.log` — a daemon-side failure (compaction
+ * summarizer, hook errors, boot problems) used to vanish into stdio ignore,
+ * where it was indistinguishable from "nothing happened"; the file keeps the
+ * evidence on disk (the eval runner tails it into its records).
+ */
 function spawnDaemon(home: string): void {
-  const child = spawn(process.execPath, [resolveServerBin(), "--home", home], {
-    detached: true,
-    stdio: "ignore",
-    env: { ...originalEnv(), KCLAW_HOME: home },
-  })
+  const logFd = openSync(join(resolvePaths(home).logsDir, "daemon.log"), "a")
+  let child: ReturnType<typeof spawn>
+  try {
+    child = spawn(process.execPath, [resolveServerBin(), "--home", home], {
+      detached: true,
+      stdio: ["ignore", logFd, logFd],
+      env: { ...originalEnv(), KCLAW_HOME: home },
+    })
+  } finally {
+    // The child holds its own copy of the descriptor; dropping ours keeps the
+    // CLI from leaking the fd.
+    closeSync(logFd)
+  }
   child.unref()
 }
 

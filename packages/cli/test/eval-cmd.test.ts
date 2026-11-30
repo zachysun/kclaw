@@ -22,6 +22,8 @@ import {
   readbackExpectation,
   realEntryConfig,
   summarize,
+  tailDaemonLog,
+  fileSizeIfExists,
   evalRun,
   type EvalTask,
   type EvalRunRecord,
@@ -432,6 +434,9 @@ describe("record", () => {
     expect(md).toContain("失败")
     expect(md).toContain("kclaw web --home")
     expect(md).toContain("boom happened")
+    // daemon 日志尾部（错误/超时 trial 的诊断证据）进异常题节
+    rec.trials[0]!.daemonLogTail = "kclaw compaction (in-run) failed: Error: 摘要器抛错"
+    expect(renderMarkdown(rec, { map: new Map() })).toContain("daemon 日志尾部")
     // 干净场无异常题节
     const clean = makeRecord()
     clean.trials.push(makeTrial("task-x", "pass"))
@@ -440,6 +445,20 @@ describe("record", () => {
     const aborted = makeRecord()
     aborted.abortReason = "评测 daemon 崩溃（pid 123 已退出），整场终止"
     expect(renderMarkdown(aborted, { map: new Map() })).toContain("提前结束")
+  })
+
+  it("tailDaemonLog：自偏移读到文件尾、4KB 截尾、文件缺失返回空", () => {
+    const dir = mkdtempSync(join(DIR, "daemon-log"))
+    const path = join(dir, "daemon.log")
+    writeFileSync(path, "line1\nline2\nline3\n")
+    expect(tailDaemonLog(path, fileSizeIfExists(path))).toBe("")
+    expect(tailDaemonLog(path, 0)).toBe("line1\nline2\nline3\n")
+    expect(tailDaemonLog(path, 6)).toBe("line2\nline3\n")
+    // 超上限：只留尾部 4KB
+    writeFileSync(path, "x".repeat(9000))
+    expect(tailDaemonLog(path, 0).length).toBe(4096)
+    expect(tailDaemonLog(path, 0).startsWith("x")).toBe(true)
+    expect(tailDaemonLog(join(dir, "nope.log"), 0)).toBe("")
   })
 })
 
@@ -634,6 +653,7 @@ function makeTrial(task: string, verdict: TrialRecord["verdict"], over: Partial<
     sessionId: "",
     verdict,
     graderTail: "",
+    daemonLogTail: "",
     usage: undefined,
     steps: 0,
     mechanismEvents: {},

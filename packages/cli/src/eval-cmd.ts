@@ -19,7 +19,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs"
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { parse } from "smol-toml"
@@ -216,6 +216,10 @@ export interface TrialRecord {
   sessionId: string
   verdict: TrialVerdict
   graderTail: string
+  /** 判「错误」或「超时」的 trial 附带的评测 daemon 日志尾部（4KB 上限）：
+   *  daemon 侧的故障（压缩摘要失败、钩子异常、后台调用报错）本会无声地
+   *  丢弃在 stdio 里，这里把证据带进记录与报告。其余判定为空串。 */
+  daemonLogTail: string
   usage: Usage | undefined
   steps: number
   mechanismEvents: Record<string, number>
@@ -283,9 +287,38 @@ export interface Combo {
   entry: string
 }
 
-/** 进程是否还活着（signal 0 只探测）；ESRCH 之外（如 EPERM）按活着算。 */
-function processAlive(pid: number): boolean {
+/** 文件不存在或读不了按 0（trial 起点的日志偏移）。 */
+export function fileSizeIfExists(path: string): number {
   try {
+    return statSync(path).size
+  } catch {
+    return 0
+  }
+}
+
+/** 读 daemon 日志自 `offset` 起的尾部（上限 4KB，与判分尾部同规格）。
+ *  文件不存在或已被截断返回空串——这段日志是诊断证据、不承载判定。 */
+export function tailDaemonLog(path: string, offset: number): string {
+  try {
+    const stat = statSync(path)
+    const start = Math.max(offset, stat.size - DAEMON_LOG_TAIL_BYTES)
+    if (stat.size <= start) return ""
+    const length = Math.min(stat.size - start, DAEMON_LOG_TAIL_BYTES)
+    const fd = openSync(path, "r")
+    try {
+      const buf = Buffer.alloc(length)
+      readSync(fd, buf, 0, length, start)
+      return buf.toString("utf8")
+    } finally {
+      closeSync(fd)
+    }
+  } catch {
+    return ""
+  }
+}
+
+/** 进程是否还活着（signal 0 只探测）；ESRCH 之外（如 EPERM）按活着算。 */
+function processAlive(pid: number): boolean {  try {
     process.kill(pid, 0)
     return true
   } catch (error) {
@@ -609,6 +642,9 @@ export function readbackExpectation(baseSessions: Record<string, unknown>, varia
 // ---------------------------------------------------------------------------
 
 const GRADER_TAIL_BYTES = 4096
+
+/** 错误/超时 trial 附带的 daemon 日志尾部上限（与判分尾部同规格）。 */
+const DAEMON_LOG_TAIL_BYTES = 4096
 
 export interface ScriptOutcome {
   ok: boolean
@@ -1177,7 +1213,7 @@ async function runOneTrial(o: {
     return undefined
   }
   if (!setup.ok) {
-    return { ...base, sessionId: "", usage: undefined, verdict: "error", graderTail: setup.outputTail || `setup ${setup.timedOut ? "超时" : `退出 ${setup.exitCode}`}` }
+    return { ...base, sessionId: "", usage: undefined, verdict: "error", daemonLogTail: "", graderTail: setup.outputTail || `setup ${setup.timedOut ? "超时" : `退出 ${setup.exitCode}`}` }
   }
 
   // Submit: fresh session per trial, workdir = the workspace. 权限模式不单独
@@ -1185,6 +1221,10 @@ async function runOneTrial(o: {
   // 写的就是 trusted（spec §3）。
   const created = (await o.client.request("POST", "/sessions", { workdir: workspace })) as { id: string }
   const sessionId = created.id
+  // trial 起点时 daemon 日志的偏移：判「错误」或「超时」时读这一段，把
+  // daemon 侧的故障证据带进记录（stderr 落盘见 daemon-ctl 的 spawnDaemon）。
+  const daemonLogPath = join(o.evalHome, "logs", "daemon.log")
+  const daemonLogStart = fileSizeIfExists(daemonLogPath)
   // 单轮提交：题面全文作为一条用户消息，等待本次 run 完成。
   const submit = await submitTrial({ client: o.client, sessionId, text: task.instruction, timeoutMs: task.timeoutSec * 1000, graceMs: o.cancelGraceMs, signal: o.signal })
   if (submit.stopReason === "interrupted") {
@@ -1205,11 +1245,15 @@ async function runOneTrial(o: {
     durationMs,
     eventsRelPath: metrics.eventsRelPath,
     graderTail: submit.error ?? "",
+    daemonLogTail: "",
     verdict: "error",
   }
 
   if (!submit.ok) {
     trialRecord.verdict = submit.stopReason === "aborted" || submit.stopReason === "eval_cancel_grace" ? "timeout" : "error"
+    // run 以失败/超时收场时，原因可能就在 daemon 侧（后台调用故障、钩子
+    // 异常……）——把这个 trial 期间的 daemon 日志尾部带进记录。
+    trialRecord.daemonLogTail = tailDaemonLog(daemonLogPath, daemonLogStart)
     // Per-trial workspace deletion (spec §9): crash residue stays bounded to one trial.
     rmSync(workspace, { recursive: true, force: true })
     return trialRecord
@@ -1415,6 +1459,12 @@ export function renderMarkdown(record: EvalRunRecord, prev: PreviousVerdicts): s
         lines.push(`- 判分输出尾部：`)
         lines.push("```")
         lines.push(t.graderTail)
+        lines.push("```")
+      }
+      if (t.daemonLogTail !== "") {
+        lines.push(`- daemon 日志尾部（本 trial 期间）：`)
+        lines.push("```")
+        lines.push(t.daemonLogTail)
         lines.push("```")
       }
     }
