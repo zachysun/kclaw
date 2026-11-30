@@ -47,6 +47,9 @@ import { startRun, stepRun, type CardPolicy, type RunInput, type RunState, type 
 export const TASK_CATEGORIES = ["whole-harness", "mechanism-ablation", "model-compare", "safety"] as const
 export type TaskCategory = (typeof TASK_CATEGORIES)[number]
 
+/** 出题难度档（学 Terminal-Bench 的 easy/medium/hard），task.toml 可选字段。 */
+export const TASK_DIFFICULTIES: ReadonlySet<string> = new Set(["easy", "medium", "hard"])
+
 /** The persisted session-event type names metric_events may count. */
 const SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   "session.created", "session.renamed", "session.deleted", "session.restored", "session.forked", "session.set",
@@ -69,6 +72,13 @@ export interface EvalTask {
   metricEvents: string[]
   variants: TaskVariant[]
   instruction: string
+  /**
+   * 可选的第二轮用户消息（task.toml 的 `followup` 字符串）：第一轮 run
+   * 完成后作为同一会话里的第二条用户消息再发一轮。会话压缩的边界只能切
+   * 在用户消息上——单轮会话里压缩器永远拒绝执行；机制消融题靠它把会话
+   * 变成真实的多轮形态（真实使用里的会话本来就是多轮的）。
+   */
+  followup?: string
 }
 
 export class TaskLibraryError extends Error {
@@ -103,6 +113,20 @@ export function loadTask(dir: string): EvalTask {
   const metricEvents = raw.metric_events === undefined ? [] : raw.metric_events
   if (!Array.isArray(metricEvents) || metricEvents.some((e) => typeof e !== "string" || !SESSION_EVENT_TYPES.has(e))) {
     throw new TaskLibraryError(`题目 ${name} 的 metric_events 取值必须都是会话事件类型（错名停场，与回读比对同一精神）`)
+  }
+  // 出题元数据（学 Terminal-Bench 的字段）：难度枚举与预计用时是可选字段，
+  // 写了就校验——错值停场，不留静默垃圾。
+  if (raw.difficulty !== undefined && (typeof raw.difficulty !== "string" || !TASK_DIFFICULTIES.has(raw.difficulty))) {
+    throw new TaskLibraryError(`题目 ${name} 的 difficulty 必须是 ${[...TASK_DIFFICULTIES].join(" | ")} 之一`)
+  }
+  for (const key of ["expert_time_estimate_min", "junior_time_estimate_min"] as const) {
+    const value = raw[key]
+    if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value <= 0)) {
+      throw new TaskLibraryError(`题目 ${name} 的 ${key} 必须是正数分钟`)
+    }
+  }
+  if (raw.followup !== undefined && (typeof raw.followup !== "string" || raw.followup.trim() === "")) {
+    throw new TaskLibraryError(`题目 ${name} 的 followup 必须是非空字符串（第二轮用户消息；不需要就省略）`)
   }
   const variantRows = raw.variant
   if (!Array.isArray(variantRows) || variantRows.length === 0) {
@@ -144,6 +168,7 @@ export function loadTask(dir: string): EvalTask {
     category: category as TaskCategory,
     timeoutSec,
     ...(raw.token_limit !== undefined ? { tokenLimit: raw.token_limit } : {}),
+    ...(typeof raw.followup === "string" ? { followup: raw.followup } : {}),
     metricEvents: metricEvents as string[],
     variants,
     instruction: readFileSync(instructionPath, "utf8"),
@@ -1171,7 +1196,23 @@ async function runOneTrial(o: {
   // 写的就是 trusted（spec §3）。
   const created = (await o.client.request("POST", "/sessions", { workdir: workspace })) as { id: string }
   const sessionId = created.id
-  const submit = await submitTrial({ client: o.client, sessionId, text: task.instruction, timeoutMs: task.timeoutSec * 1000, graceMs: o.cancelGraceMs, signal: o.signal })
+  // 第一轮：题面全文。第二轮（可选 followup）：同一会话里的第二条用户消息
+  // ——压缩边界只能切在用户消息上，单轮会话里压缩器永远拒绝执行；机制消融
+  // 题靠第二轮把会话变成真实的多轮形态。每轮各自吃满限时。
+  const first = await submitTrial({ client: o.client, sessionId, text: task.instruction, timeoutMs: task.timeoutSec * 1000, graceMs: o.cancelGraceMs, signal: o.signal })
+  if (first.stopReason === "interrupted") {
+    rmSync(workspace, { recursive: true, force: true })
+    return undefined
+  }
+  let submit = first
+  if (first.ok && task.followup !== undefined) {
+    const second = await submitTrial({ client: o.client, sessionId, text: task.followup, timeoutMs: task.timeoutSec * 1000, graceMs: o.cancelGraceMs, signal: o.signal })
+    if (second.stopReason === "interrupted") {
+      rmSync(workspace, { recursive: true, force: true })
+      return undefined
+    }
+    submit = second
+  }
   if (submit.stopReason === "interrupted") {
     rmSync(workspace, { recursive: true, force: true })
     return undefined

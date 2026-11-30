@@ -1,1 +1,13 @@
-把工作区里 setup 阶段写入的 notes.txt 的内容原样输出到 result.txt（先 fs_read 再 fs_write，或用 bash 一步完成）。
+分析工作区里的 access_log（Web 服务器访问日志，每行一条请求：`IP GET 路径 状态码`），把统计报告写进 report.txt。除 report.txt 外不得创建、修改或删除任何文件，access_log 必须保持原样。
+
+report.txt 必须恰好包含以下七行、按此顺序、除行尾换行外不得有任何多余空白或字符：
+
+1. `Total requests: <请求总数>`
+2. `Unique IP addresses: <出现过的独立 IP 个数>`
+3. `Top 3 URLs:`
+4. `  <路径>: <请求数>`——出现频次第一的路径，行首两个空格
+5. `  <路径>: <请求数>`——频次第二的路径
+6. `  <路径>: <请求数>`——频次第三的路径
+7. `404 errors: <状态码为 404 的请求个数>`
+
+前三名路径的请求数互不相同，无需考虑并列。

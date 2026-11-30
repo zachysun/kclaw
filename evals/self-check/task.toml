@@ -1,5 +1,8 @@
 category = "whole-harness"
 timeout_sec = 60
+difficulty = "easy"
+expert_time_estimate_min = 8
+junior_time_estimate_min = 20
 
 [[variant]]
 name = "自检"
