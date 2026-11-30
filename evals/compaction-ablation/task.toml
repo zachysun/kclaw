@@ -4,10 +4,6 @@ difficulty = "medium"
 expert_time_estimate_min = 12
 junior_time_estimate_min = 30
 metric_events = ["compaction"]
-# 第二轮用户消息：压缩边界只能切在用户消息上，单轮会话里压缩器永远拒绝
-# 执行——这一轮把会话变成真实的多轮形态，两个压缩变体在第二轮里各自
-# 真实触发（机制事件计数与压缩前后用量进记录层，判定不受影响）。
-followup = "继续核对剩余两个分块（chunk-4 与 chunk-5），全部完成后在 checksums.txt 末尾追加一行 done（行尾换行）。逐块的纪律不变：每个分块单独一次命令，完成行单独一次。"
 
 [[variant]]
 name = "阈值线压缩"

@@ -22,8 +22,6 @@ cancel_grace_sec = 60
 home_retention = 10
 
 # base_sessions：写进每个组合 config 的 sessions 基线（变体的键级覆盖
-# 优先于这里）——题库共享的上下文预算等默认值放这里。压缩消融题靠脚本化
-# 模型逐轮声明的用量推过触发线、靠轮次文本与中途提问凑齐压缩边界，预算
-# 6000 让阈值线几轮内即可真实越过。
-[base_sessions]
-contextTokens = 6000
+# 优先于这里）——题库共享的上下文预算等默认值放这里。
+# [base_sessions]
+# contextTokens = 128000

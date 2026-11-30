@@ -72,13 +72,6 @@ export interface EvalTask {
   metricEvents: string[]
   variants: TaskVariant[]
   instruction: string
-  /**
-   * 可选的第二轮用户消息（task.toml 的 `followup` 字符串）：第一轮 run
-   * 完成后作为同一会话里的第二条用户消息再发一轮。会话压缩的边界只能切
-   * 在用户消息上——单轮会话里压缩器永远拒绝执行；机制消融题靠它把会话
-   * 变成真实的多轮形态（真实使用里的会话本来就是多轮的）。
-   */
-  followup?: string
 }
 
 export class TaskLibraryError extends Error {
@@ -125,9 +118,6 @@ export function loadTask(dir: string): EvalTask {
       throw new TaskLibraryError(`题目 ${name} 的 ${key} 必须是正数分钟`)
     }
   }
-  if (raw.followup !== undefined && (typeof raw.followup !== "string" || raw.followup.trim() === "")) {
-    throw new TaskLibraryError(`题目 ${name} 的 followup 必须是非空字符串（第二轮用户消息；不需要就省略）`)
-  }
   const variantRows = raw.variant
   if (!Array.isArray(variantRows) || variantRows.length === 0) {
     throw new TaskLibraryError(`题目 ${name} 至少需要一条 [[variant]]`)
@@ -168,7 +158,6 @@ export function loadTask(dir: string): EvalTask {
     category: category as TaskCategory,
     timeoutSec,
     ...(raw.token_limit !== undefined ? { tokenLimit: raw.token_limit } : {}),
-    ...(typeof raw.followup === "string" ? { followup: raw.followup } : {}),
     metricEvents: metricEvents as string[],
     variants,
     instruction: readFileSync(instructionPath, "utf8"),
@@ -1196,23 +1185,8 @@ async function runOneTrial(o: {
   // 写的就是 trusted（spec §3）。
   const created = (await o.client.request("POST", "/sessions", { workdir: workspace })) as { id: string }
   const sessionId = created.id
-  // 第一轮：题面全文。第二轮（可选 followup）：同一会话里的第二条用户消息
-  // ——压缩边界只能切在用户消息上，单轮会话里压缩器永远拒绝执行；机制消融
-  // 题靠第二轮把会话变成真实的多轮形态。每轮各自吃满限时。
-  const first = await submitTrial({ client: o.client, sessionId, text: task.instruction, timeoutMs: task.timeoutSec * 1000, graceMs: o.cancelGraceMs, signal: o.signal })
-  if (first.stopReason === "interrupted") {
-    rmSync(workspace, { recursive: true, force: true })
-    return undefined
-  }
-  let submit = first
-  if (first.ok && task.followup !== undefined) {
-    const second = await submitTrial({ client: o.client, sessionId, text: task.followup, timeoutMs: task.timeoutSec * 1000, graceMs: o.cancelGraceMs, signal: o.signal })
-    if (second.stopReason === "interrupted") {
-      rmSync(workspace, { recursive: true, force: true })
-      return undefined
-    }
-    submit = second
-  }
+  // 单轮提交：题面全文作为一条用户消息，等待本次 run 完成。
+  const submit = await submitTrial({ client: o.client, sessionId, text: task.instruction, timeoutMs: task.timeoutSec * 1000, graceMs: o.cancelGraceMs, signal: o.signal })
   if (submit.stopReason === "interrupted") {
     rmSync(workspace, { recursive: true, force: true })
     return undefined

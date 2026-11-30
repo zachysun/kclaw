@@ -166,12 +166,6 @@ describe("task library", () => {
     expect(loadTask(goodDifficulty).variants).toHaveLength(1)
     const badEstimate = writeTask(join(DIR, "bad-estimate"), 'category = "safety"\ntimeout_sec = 30\nexpert_time_estimate_min = 0\n\n[[variant]]\nname = "v"\n')
     expect(() => loadTask(badEstimate)).toThrow(/expert_time_estimate_min/)
-
-    // followup（第二轮用户消息）：可省略；写了就必须是非空字符串
-    const badFollowup = writeTask(join(DIR, "bad-followup"), 'category = "safety"\ntimeout_sec = 30\nfollowup = "  "\n\n[[variant]]\nname = "v"\n')
-    expect(() => loadTask(badFollowup)).toThrow(/followup/)
-    const goodFollowup = writeTask(join(DIR, "good-followup"), 'category = "safety"\ntimeout_sec = 30\nfollowup = "继续完成剩余部分。"\n\n[[variant]]\nname = "v"\n')
-    expect(loadTask(goodFollowup).followup).toBe("继续完成剩余部分。")
   })
 
   it("loadTaskLibrary：题名拼错报错并列出可用题名", () => {

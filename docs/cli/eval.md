@@ -32,7 +32,7 @@
 
 1. **建 workspace**：`<评测目录>/workspaces/<题名>/<变体>@<条目>-<序号>/`，独占创建（同名残留先删后建，trial 必须从空目录开始，判分的前提才成立）。
 2. **setup**：在沙箱里执行题目的 `setup/run.sh`（工作目录 = workspace，环境变量带 `KCLAW_EVAL_HOME` / `KCLAW_EVAL_WORKSPACE` / `KCLAW_EVAL_SESSION_DIR`，超时取 `grader_timeout_sec`）。失败即判 `error`。
-3. **提交**：`POST /sessions` 建会话（`workdir` = workspace；权限模式取 config 的 `permissions.defaultMode`，评测写的就是 `trusted`），把题面 `instruction.md` 全文作为一条用户消息发进 run；题目声明了 `followup` 时，第一轮完成后把它作为同一会话里的第二条用户消息再发一轮（每轮各自吃满题目限时）。run 的生命周期由 CLI 的 run 状态机驱动：题目 `timeout_sec` 到点先发 `run.cancel`（run 恰在超时前自然完成的按正常完成判），取消后 `cancel_grace_sec` 内没有结束帧才判 `timeout`。
+3. **提交**：`POST /sessions` 建会话（`workdir` = workspace；权限模式取 config 的 `permissions.defaultMode`，评测写的就是 `trusted`），把题面 `instruction.md` 全文作为一条用户消息发进 run。run 的生命周期由 CLI 的 run 状态机驱动：题目 `timeout_sec` 到点先发 `run.cancel`（run 恰在超时前自然完成的按正常完成判），取消后 `cancel_grace_sec` 内没有结束帧才判 `timeout`。
 4. **判分**：沙箱里执行 `tests/run.sh`，环境变量额外带 `KCLAW_EVAL_SESSION_ID` 与 `KCLAW_EVAL_EVENTS`（事件流路径），判分脚本据此核对会话产物；退出 0 即 `pass`，非 0 即 `fail`。脚本输出保留末尾 4 KiB 进记录，失败时看得见原因。
 5. **收指标**：从会话事件流统计——模型用量（最后一次 `run.ended` 的 usage）、步数（assistant 消息数）、`metric_events` 声明的各事件类型计数、压缩前后的用量合计（`compaction` 事件的 tokensBefore/After）、耗时（末条事件时间减首条事件时间）。
 6. **清理与写入磁盘**：删掉本 trial 的 workspace（崩溃残留最多留一个 trial 的量），运行级记录按 trial 原子重写（临时文件 + rename，运行器被强杀最多丢最后一个 trial，记录本身不丢）。
@@ -64,7 +64,6 @@
 | `token_limit` | 可选，正数 | 只记录进 trial、不执行取消 |
 | `difficulty` | 可选，三选一：`easy` / `medium` / `hard`（写了即校验，错值停场） | 出题难度档（学 Terminal-Bench 的字段），供按难度筛题与解读 |
 | `expert_time_estimate_min` / `junior_time_estimate_min` | 可选，正数分钟（写了即校验） | 预计用时（专家/新手两个口径，学 Terminal-Bench）：判读超时题时先知道这题本该花多久 |
-| `followup` | 可选，非空字符串（空串停场） | 第二轮用户消息：第一轮 run 完成后发进同一会话再等一轮。会话压缩的边界只能切在用户消息上，单轮会话里压缩器永远拒绝执行——机制消融题靠它把会话变成真实的多轮形态 |
 | `metric_events` | 可选，字符串数组，取值必须是会话事件类型（错名停场） | 要计数的机制事件 |
 | `[[variant]]` | 至少一条 | 变体声明：`name`（题内唯一）+ `config`（该变体的 config 键覆盖，可省略） |
 
