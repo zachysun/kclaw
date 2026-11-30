@@ -25,7 +25,7 @@ import { chooseBoundary, emergencyBoundary, estimateContextTokens, estimateSpanT
 import { SUMMARY_WRAPPER_TOKENS, toProviderMessages } from "../agent/context.js"
 // 三段摘要提示词在 prompts/compaction.ts（压缩质量守卫与措辞强耦合，改动先读 docs/core/compaction.md）。
 import { MERGE_SUMMARY_PROMPT, SEGMENT_SUMMARY_PROMPT, SEGMENT_TASK_INSTRUCTION } from "../prompts/compaction.js"
-import { resolveWaterlines } from "./waterlines.js"
+import { resolveWaterlines, resolveCompactStrategy, resolveSingleLines } from "./waterlines.js"
 import type { SessionStore } from "./store.js"
 import type { ChoreUsageRecorder } from "../storage/usage.js"
 
@@ -345,6 +345,7 @@ export class Compactor {
     // schedule (yellow line, target ratio) resolves against the same budget.
     const budget = opts.budget ?? config.sessions.contextTokens ?? 128_000
     const waterlines = resolveWaterlines(config, budget)
+    const strategy = resolveCompactStrategy(config.sessions)
     const manual = opts.manual === true
     const emergency = opts.emergency === true
     const background = opts.background === true
@@ -354,14 +355,20 @@ export class Compactor {
     // 后续流程（两次摘要调用、meta 写入、审计、事件）与普通压缩完全一致。
     // 后台压缩同样豁免：预压线（0.75）低于黄线（0.80），黄线细判会把整个预压
     // 区间的后台压缩静默拦掉，预压形同虚设。
+    // single 档同样豁免：它的触发判定由 pre-request 检查位（single 自己的
+    // 阈值线）做出，这里再细判一道会出现"检查位说要压、压缩器说不压"——
+    // single 压缩被静默拦掉（评测消融的自变量失真）。
     // 这里的黄线判定走活跃段口径：budget细判发生在边界切出之后，若压缩会留下的
     // 部分没过线，压了也无收益——放弃且什么都不丢（收尾钩子的门槛判定则是
     // 全量历史口径，两处口径差异是承重设计，见 waterlines 模块说明）。
-    if (!manual && !emergency && !background && !waterlines.exceedsActiveSpan("at", estimateContextTokens(active, userText, opts.overheadTokens))) {
+    if (strategy !== "single" && !manual && !emergency && !background && !waterlines.exceedsActiveSpan("at", estimateContextTokens(active, userText, opts.overheadTokens))) {
       return { status: "declined" }
     }
 
-    let boundary = chooseBoundary(active, { budget, targetRatio: waterlines.targetRatio })
+    // 边界目标占比：single 档用自己的目标键（评测消融的自变量），
+    // 其余档位用阈值线体系的目标线。
+    const targetRatio = strategy === "single" ? resolveSingleLines(config, budget).targetRatio : waterlines.targetRatio
+    let boundary = chooseBoundary(active, { budget, targetRatio })
     if (boundary === undefined && emergency) {
       // budget细判不可信时 chooseBoundary 可能切不出边界——强制退守最小可行
       // 上下文：只保留最近一轮用户轮次（emergencyBoundary）。

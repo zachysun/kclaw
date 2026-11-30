@@ -121,3 +121,51 @@ export function validateWaterlineConfig(sessions: KclawConfig["sessions"]): void
     console.warn(`kclaw config: sessions.compactPackRatio must be in (0,1]; falling back to ${WATERLINE_DEFAULTS.pack}`)
   }
 }
+
+/**
+ * 压缩实现档：waterline（五条阈值线，现行为）、single（单阈值同步压缩，
+ * 评测消融的朴素对照）、off（不压缩，机制总贡献的对照基线）。档位选择
+ * 与两占比的算术归本模块；评测的变体声明写这些键、运行器组装 config，
+ * 所以 loadConfig 对它们做**硬校验**（启动即失败）——这是对 loadConfig
+ * 「从不抛错」纪律的一次有意破例：程序生成的配置必须快速失败，静默回退
+ * 会让消融在错误配置下静默运行。
+ */
+export type CompactStrategy = "waterline" | "single" | "off"
+
+/** single 档的默认占比（评测示例与未配置时的取值）。 */
+export const SINGLE_DEFAULTS = { threshold: 0.8, target: 0.33 } as const
+
+export function resolveCompactStrategy(sessions: KclawConfig["sessions"]): CompactStrategy {
+  return sessions.compactStrategy ?? "waterline"
+}
+
+/** 硬校验：策略值非法、single 两占比越界或阈值不大于目标 → 抛错（启动即失败）。 */
+export function validateCompactStrategyConfig(sessions: KclawConfig["sessions"]): void {
+  const inRange = (x: number): boolean => Number.isFinite(x) && x > 0 && x <= 1
+  if (sessions.compactStrategy !== undefined &&
+      sessions.compactStrategy !== "waterline" && sessions.compactStrategy !== "single" && sessions.compactStrategy !== "off") {
+    throw new Error(`kclaw config: sessions.compactStrategy must be "waterline" | "single" | "off" (got ${JSON.stringify(sessions.compactStrategy)})`)
+  }
+  if ((sessions.compactStrategy ?? "waterline") !== "single") return
+  const threshold = sessions.compactSingleThreshold ?? SINGLE_DEFAULTS.threshold
+  const target = sessions.compactSingleTarget ?? SINGLE_DEFAULTS.target
+  if (!inRange(threshold) || !inRange(target) || threshold <= target) {
+    throw new Error(
+      `kclaw config: sessions.compactSingle{Threshold,Target} must be in (0,1] with threshold > target ` +
+      `(got ${threshold}/${target})`,
+    )
+  }
+}
+
+/**
+ * single 档的两条线（触发线为绝对 token 数、目标占比为比率），与
+ * resolveWaterlines 同一预算口径。budget 由调用方传入（run 侧是
+ * resolveContextTokens 的生效预算）。
+ */
+export function resolveSingleLines(config: KclawConfig, budget: number): { threshold: number; targetRatio: number } {
+  const s = config.sessions
+  return {
+    threshold: budget * (s.compactSingleThreshold ?? SINGLE_DEFAULTS.threshold),
+    targetRatio: s.compactSingleTarget ?? SINGLE_DEFAULTS.target,
+  }
+}

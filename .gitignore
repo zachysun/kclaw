@@ -21,3 +21,6 @@ packages/kclaw/app/
 
 # one-off prototypes and scratch scripts; conclusions get folded into code/docs
 throwaway/
+
+# eval run reports (the eval home lives outside the repo at ~/.kclaw-eval/)
+evals/reports/

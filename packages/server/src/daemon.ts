@@ -51,6 +51,7 @@ import {
   resolveModel,
   resolvePaths,
   resolveProviderFormat,
+  validateScriptedEntry,
   PROVIDER_WIRE_FORMATS,
   SkillEvolutionSystem,
   UsageStore,
@@ -191,6 +192,12 @@ function pidAlive(pid: number): boolean {
   }
 }
 
+/** 后台进程 journal 里有没有待处理的行——文件不存在或只剩空白都算没有。 */
+function journalHasEntries(noticesPath: string): boolean {
+  if (!existsSync(noticesPath)) return false
+  return readFileSync(noticesPath, "utf8").split("\n").some((line) => line.trim() !== "")
+}
+
 /**
  * Undo a claim this process still owns (the placeholder pidfile carries our
  * pid): used when the listen after the claim fails, so the next launch sees
@@ -258,6 +265,14 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
   const providerResolver = createProviderResolver(config)
   configNotifier.subscribe("providers", () => providerResolver.invalidate())
   const llmForEntry = (entryKey?: string): LlmClient => providerResolver.llm(entryKey)
+  // scripted 条目的启动即校验（spec 破例声明）：文件不存在或默认导出不是
+  // 函数，daemon 拒绝启动。评测 config 是运行器按变体声明程序生成的，静默
+  // 回退会让评测在坏配置下静默运行；快速失败、就地暴露。
+  for (const entry of Object.values(config.providers.entries)) {
+    if (entry !== undefined && resolveProviderFormat(entry) === "scripted") {
+      await validateScriptedEntry(entry.script, paths.home)
+    }
+  }
 
   // The bus is built before the store: the store's post-append callback emits
   // the session.appended bus frame (audit-page subscribers use it to refetch
@@ -485,14 +500,27 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
   // get the notice run queued next, idle ones are woken. A session that has
   // since been deleted simply drops the notice. Boot adoption probes
   // journaled groups: live ones re-join the registry, dead ones deliver.
-  const processRegistry = new ProcessRegistry({
-    noticesPath: paths.processNotices,
-    onRegister: (entry) =>
-      bus.emit(
-        makeEvent("process.started", { processId: entry.id, sessionId: entry.sessionId, command: entry.command }),
-      ),
-  })
-  processRegistry.onNotice((notice) => {
+  //
+  // bash.runInBackground = false turns off the TOOL FACE only: the process_*
+  // trio is keyed on the registry's presence and never joins the tool list,
+  // and bash's background branch is rejected by an executor guard that runs
+  // before any process is spawned — eval homes never leave stray processes.
+  // A home that ran with background mode before may still have live detached
+  // processes and undelivered completion notices in its journal; there the
+  // registry is still created, purely to adopt them and deliver their
+  // notices (RunManager never receives it). Eval homes are fresh per yard
+  // with no journal, so for them the registry is never created at all.
+  const backgroundOff = config.bash.runInBackground === false
+  const processRegistry = backgroundOff && !journalHasEntries(paths.processNotices)
+    ? undefined
+    : new ProcessRegistry({
+        noticesPath: paths.processNotices,
+        onRegister: (entry) =>
+          bus.emit(
+            makeEvent("process.started", { processId: entry.id, sessionId: entry.sessionId, command: entry.command }),
+          ),
+      })
+  processRegistry?.onNotice((notice) => {
     if (notice.exitCode !== null && notice.exitCode > 0) {
       bus.emit(
         makeEvent("process.failed", {
@@ -533,7 +561,9 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
     skillsEvolution,
     resolveExtractLlm,
     historySearch,
-    processes: processRegistry,
+    // 工具面按开关装配：关着时 RunManager 拿不到注册表（哪怕它为了收编
+    // 旧进程而存在），process_* 三件套与 bash 后台分支都不出现。
+    processes: backgroundOff ? undefined : processRegistry,
     cronScheduler: crons,
     goalHost,
     subagents: {
@@ -682,7 +712,7 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
 
   // 后台进程收编：检测上次未送达通知里的进程组，活的重进注册表、死的补发
   // 通知（run 已初始化，enqueued 安全）。失败只记日志，不阻塞启动。
-  void processRegistry.adopt().catch((err) => console.error("kclaw process registry adopt failed:", err))
+  void processRegistry?.adopt().catch((err) => console.error("kclaw process registry adopt failed:", err))
 
   // Feishu channel (#45, managed since #46): opt-in via ~/.kclaw/feishu.json
   // (enabled). Started AFTER the schedulers under the manager's own hard

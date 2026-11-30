@@ -10,7 +10,7 @@ import {
 
 describe("wire-format registry", () => {
   it("lists every registry entry as an id and nothing else", () => {
-    expect(PROVIDER_WIRE_FORMAT_IDS).toEqual(["openai", "anthropic"])
+    expect(PROVIDER_WIRE_FORMAT_IDS).toEqual(["openai", "anthropic", "scripted"])
     for (const id of PROVIDER_WIRE_FORMAT_IDS) {
       expect(PROVIDER_WIRE_FORMATS[id].id).toBe(id)
     }
@@ -20,6 +20,7 @@ describe("wire-format registry", () => {
   it("guards untrusted input: both ids pass, near-misses do not", () => {
     expect(isProviderApiFormat("openai")).toBe(true)
     expect(isProviderApiFormat("anthropic")).toBe(true)
+    expect(isProviderApiFormat("scripted")).toBe(true)
     for (const bad of ["OpenAI", "openai ", "", "gemini", undefined, null, 1]) {
       expect(isProviderApiFormat(bad)).toBe(false)
     }

@@ -25,6 +25,7 @@ daemon 的终端客户端：交互式对话、一次性 run 与 daemon 控制。
 |------|------|
 | `kclaw`（默认动作）/ `kclaw chat` | 进入 chat REPL（daemon 报告尚未配置 provider 时先进入配置 wizard，见 [onboarding](./onboarding.md)） |
 | `kclaw run [prompt...]` | 一次性运行：发送提示词，把本次 run 的输出写到 stdout，按结局给出退出码（见下文 [kclaw run](#kclaw-runpackagesclisrcrun-cmdts)） |
+| `kclaw eval run [题名...]` | 运行一场评测：题库在仓库根 `evals/`（每题一个自包含目录：题面 `instruction.md`、元数据与变体声明 `task.toml`、初始化脚本 `setup/run.sh`、判分脚本 `tests/run.sh`、可选参考解 `solution/`），按「变体 × 模型条目」组合启动与停止评测专用 daemon（独立数据目录，默认 `~/.kclaw-eval/<时间戳>/`；config 是 daemon 启动时加载的，组合之间必须重启 daemon，变体的键覆盖才会生效）。默认条目是脚本化自检模型（模型回应来自本机脚本，不花钱），`--model <条目名>` 可重复给出切真模型；判定四种：过、失败、超时、错误，判定只看结果；`--trials <n>` 每题每组合运行 n 次，`--variant <名>` 只运行指定变体，`--eval-home <path>` 复用已有评测目录，不接受 `--home`。运行级记录按 trial 原子重写进 `evals/reports/<时间戳>.json`，markdown 报告由它派生（带上一场判定对照与异常题回看命令）。退出码：全部通过 0、存在失败/超时/错误 1、SIGINT/SIGTERM 130/143。题库校验、config 组装与回读比对、trial 流程与指标收集的完整机制见 [eval](./eval.md) |
 | `kclaw --session <id>` | 恢复指定会话；列表中查不到该 id 时报 "session not found" |
 | `kclaw --think` | REPL 显示 thinking：readline 表面显示增量文本（暗色 `· ` 前缀，默认隐藏）；TUI 默认只显示 `✻ 思考 Ns` 折叠行，加上后展开流式文本 |
 | `kclaw daemon start` | 确保 daemon 在运行（不在则启动），打印 pid 与端口；已在运行则打印 "daemon already running" |

@@ -1,0 +1,15 @@
+category = "mechanism-ablation"
+timeout_sec = 120
+metric_events = ["compaction"]
+
+[[variant]]
+name = "阈值线压缩"
+[variant.config]
+sessions.compactStrategy = "waterline"
+
+[[variant]]
+name = "单阈值压缩"
+[variant.config]
+sessions.compactStrategy = "single"
+sessions.compactSingleThreshold = 0.8
+sessions.compactSingleTarget = 0.33

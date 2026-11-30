@@ -39,10 +39,10 @@ graph TD
 | 子目录 | 内容 |
 |--------|------|
 | `protocol/` | 消息、块、事件、WS 指令帧、会话事件、ID、团队域、技能暂存、UI 卡 DSL（`ui_render` 的 `data` 通道形状），以及 MCP、goal、usage 与改动记录的 REST 响应类型（GET /mcp 的 `McpSnapshotResponse`、GET /sessions/:id/goal 的 `GoalViewResponse`、GET /usage 的 `UsageBody`、GET /sessions/:id/changes 的 `ChangesView` 与 `/changes/file` 的 `ChangeFileContent`）的定义，是线上数据形状的权威来源，经 `@kclaw/core/protocol` 子路径出口供三端引用 |
-| `provider/` | OpenAI 兼容与 Anthropic Messages 两种协议的模型客户端，带重试、内置预设目录与统一的端点/模型解析（resolver，见 [provider](./core/provider.md)）；两种线格式的全部知识（类型、鉴权头、URL 规则、embeddings 能力位、探活请求形状）单源在 `formats.ts` 的 wire-format 注册表 |
+| `provider/` | OpenAI 兼容、Anthropic Messages 与 scripted（脚本化：模型回应来自本机 JS 脚本，评测自检用）三种线格式的模型客户端，带重试、内置预设目录与统一的端点/模型解析（resolver，见 [provider](./core/provider.md)）；三种线格式的全部知识（类型、鉴权头、URL 规则、embeddings 能力位、探活请求形状）单源在 `formats.ts` 的 wire-format 注册表 |
 | `agent/` | agent 循环、上下文组装、工具契约、单次 run 的组装（`run-assembly.ts` 的 `executeRun`） |
 | `prompts/` | 内置提示词文本的统一存放处（系统提示词回退与注入约定、压缩摘要、goal 注入模板、团队人设、记忆提取与沉淀、技能提炼、subagent 精简模板、会话自动命名）；随附守卫测试：实现文件里再出现提示词形态的中文文本即测试失败，防止文本散落回实现文件。仅团队提示词经入口导出，其余由各使用模块直接 import |
-| `hooks/` | hook 系统：14 个挂载位置、HookChain 注册接口、用户文件装载、内置 hook（见 [hooks](./core/hooks.md)） |
+| `hooks/` | hook 系统：15 个挂载位置、HookChain 注册接口、用户文件装载、内置 hook（见 [hooks](./core/hooks.md)） |
 | `storage/` | 路径解析、配置读取、JSONL（每行一条 JSON 的文本文件）读写；含用量记录 `usage.ts` 与已保存权限规则 `decided-rules.ts` |
 | `session/` | SessionStore 与上下文压缩：token 估算、分界、渲染等纯函数、事件流存储、事件流哈希链（`integrity.ts`：每行带前一行摘要，校验函数判定 ok/partial/not-chained/torn-tail/broken，见 [storage](./core/storage.md)）、压缩引擎 `Compactor`、会话自动命名、会话 fork 原语（把截至某条消息的历史复制成独立新会话）；`session_search` 工具直接扫事件流 |
 | `permissions/` | ConfigPermissionGate（权限判定）+ ConfirmationBroker（人工确认网关） |
@@ -121,7 +121,7 @@ graph TD
 
 ### 3. 进入循环：hook 机制
 
-agent 循环本身只认位置，不认具体行为。用户消息增强、引导注入、压缩判定、模型视图改写这些职责各异的扩展点，统一收进 14 个固定位置；内置逻辑与用户自己写的 hook 挂同一条链，按 `order` 排序执行。位置网格、每个位置的输入输出契约、内置 hook 清单见 [hooks](./core/hooks.md) 与 [reference/hooks](./reference/hooks.md)。
+agent 循环本身只认位置，不认具体行为。用户消息增强、引导注入、压缩判定、模型视图改写这些职责各异的扩展点，统一收进 15 个固定位置；内置逻辑与用户自己写的 hook 挂同一条链，按 `order` 排序执行。位置网格、每个位置的输入输出契约、内置 hook 清单见 [hooks](./core/hooks.md) 与 [reference/hooks](./reference/hooks.md)。
 
 循环开始：
 

@@ -40,6 +40,7 @@ import type { LlmClient } from "../provider/types.js"
 import { estimateContextTokens, type ActiveSummary } from "../session/compaction.js"
 import type { CompactionOutcome } from "../session/compactor.js"
 import type { Waterlines } from "../session/waterlines.js"
+import { resolveCompactStrategy, resolveSingleLines } from "../session/waterlines.js"
 import { scheduleAutoname } from "../session/autoname.js"
 import type { SessionStore } from "../session/store.js"
 import type { Compactor } from "../session/compactor.js"
@@ -311,6 +312,9 @@ const BUILTIN_HOOK_SPECS: ReadonlyArray<AnyBuiltinHookSpec> = [
     makeHandler: (rt) => {
       const { compactor, sessionId, signal, sessions, contextOverhead, waterlines, config, runLlm, model } = rt
       return () => {
+        // 实现档门：预压线是五条阈值线体系的动作，single/off 档不触发
+        //（single 的检查位在 pre-request；off 不压缩）。
+        if (resolveCompactStrategy(config.sessions) !== "waterline") return
         // 预压线（ahead ≤ 估算占用 < 红线）且没有进行中的压缩、无暂存成果时，在后台启动
         // 压缩：不阻塞下一次请求，成果由后续迭代边界应用（mid-run-panic）。
         // 占用已达红线的场景交给 mid-run-panic 的同步路径。
@@ -338,6 +342,8 @@ const BUILTIN_HOOK_SPECS: ReadonlyArray<AnyBuiltinHookSpec> = [
     makeHandler: (rt) => {
       const { compactor, sessionId, signal, contextOverhead, waterlines, sessions, config, runLlm, model, compactionAfter } = rt
       return async () => {
+        // 实现档门：红线判定是五条阈值线体系的动作，single/off 档不触发。
+        if (resolveCompactStrategy(config.sessions) !== "waterline") return null
         // Cancellation marker or an already-aborted run → don't compact.
         if (compactor.cancelled(sessionId) || signal.aborted) return null
         // A parked background result is applied first — it is strictly newer
@@ -380,6 +386,36 @@ const BUILTIN_HOOK_SPECS: ReadonlyArray<AnyBuiltinHookSpec> = [
     },
   }),
   spec({
+    name: "single-precompact",
+    position: "pre-request",
+    order: 10,
+    description: "single 档的请求前同步压缩检查（唯一检查位，含首次请求）",
+    failure: "skip",
+    timeoutMs: Number.POSITIVE_INFINITY,
+    makeHandler: (rt) => {
+      const { compactor, sessionId, sessions, contextOverhead, waterlines, config, signal, compactionAfter } = rt
+      return async () => {
+        // 实现档门：只有 single 档走这里（waterline 的判定在 compaction-check
+        // 三个阈值线钩子，off 不压缩）。首次请求之前没有其它压缩检查点——
+        // 这就是 single 的全部触发面（评测消融的朴素档：一条线、一种动作）。
+        if (resolveCompactStrategy(config.sessions) !== "single") return null
+        if (compactor.cancelled(sessionId) || signal.aborted) return null
+        const overhead = contextOverhead()
+        const { threshold } = resolveSingleLines(config, waterlines.budget)
+        const history = sessions.readMessages(sessionId)
+        if (estimateContextTokens(history, undefined, overhead) < threshold) return null
+        const outcome = await compactor.auto(sessionId, history, config, extractLlmResolver(rt), {
+          phase: "in-run",
+          signal,
+          overheadTokens: overhead,
+          budget: waterlines.budget,
+        })
+        forwardOutcome(compactionAfter, "in-run", outcome)
+        return outcome.status === "applied" ? { upto: outcome.upto, top: outcome.top } : null
+      }
+    },
+  }),
+  spec({
     name: "overflow-emergency",
     position: "overflow-rescue",
     order: 10,
@@ -389,6 +425,10 @@ const BUILTIN_HOOK_SPECS: ReadonlyArray<AnyBuiltinHookSpec> = [
     makeHandler: (rt) => {
       const { compactor, sessionId, sessions, config, runLlm, model, signal, contextOverhead, waterlines, compactionAfter } = rt
       return async () => {
+        // 实现档门：off 不执行任何压缩（含溢出急救——"不压缩"就是这个语义）；
+        // single 保留急救作兜底（触发判定失手、provider 真的拒了请求时的最后防线，
+        // 只在溢出这一错误恢复路径上开火，不会造成多余的压缩）。
+        if (resolveCompactStrategy(config.sessions) === "off") return null
         // No watermark check — "it already overflowed" is a fact. Abort after
         // the await → null (the resend would be torn down at the next
         // checkpoint anyway).
@@ -480,6 +520,8 @@ const BUILTIN_HOOK_SPECS: ReadonlyArray<AnyBuiltinHookSpec> = [
     makeHandler: (rt) => {
       const { compactor, sessionId, sessions, contextOverhead, waterlines, config, runLlm, model, signal, compactionAfter } = rt
       return async ({ outcome: runOutcome }) => {
+        // 实现档门：黄线收尾压缩是五条阈值线体系的动作，single/off 档不触发。
+        if (resolveCompactStrategy(config.sessions) !== "waterline") return
         // aborted/error runs are not finalized (the former is being torn down,
         // the latter just failed); the cancellation marker suppresses a
         // user-cancelled compaction for this run.

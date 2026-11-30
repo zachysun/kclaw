@@ -9,6 +9,7 @@ export const HOOK_POSITIONS = [
   "tool-after",
   "turn-boundary",
   "compaction-check",
+  "pre-request",
   "overflow-rescue",
   "compaction-after",
   "think-after",

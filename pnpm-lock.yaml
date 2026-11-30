@@ -25,6 +25,9 @@ importers:
       react:
         specifier: ^19.3.1
         version: 19.3.1
+      smol-toml:
+        specifier: ^1.9.1
+        version: 1.9.1
       string-width:
         specifier: ^8.3.0
         version: 8.3.0
@@ -2399,6 +2402,10 @@ packages:
   slice-ansi@10.0.0:
     resolution: {integrity: sha512-2rOYDG420YH3p2PbRAu6LdYnGuMZldshqZS2qqFh/WEzAytVo7b8n1HhubLtRunvqjao74MmGfW4sY4ex0YvpQ==}
     engines: {node: '>=22'}
+
+  smol-toml@1.9.1:
+    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
+    engines: {node: '>= 18'}
 
   sonic-boom@4.2.1:
     resolution: {integrity: sha512-w6AxtubXa2wTXAUsZMMWERrsIRAdrK0Sc+FUytWvYAhBJLyuI4llrMIC1DtlNSdI99EI86KZum2MMq3EAZlF9Q==}
@@ -5181,6 +5188,8 @@ snapshots:
     dependencies:
       ansi-styles: 7.0.0
       string-width: 8.3.0
+
+  smol-toml@1.9.1: {}
 
   sonic-boom@4.2.1:
     dependencies:

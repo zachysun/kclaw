@@ -20,7 +20,8 @@ import type { ActiveSummary } from "../session/compaction.js"
  * Rewriting positions (user hooks may return a replacement value):
  * run-before / llm-before / system-before / system-after. Everything else is
  * observe (return value ignored) or a builtin-only decision slot
- * (compaction-check / overflow-rescue: user hooks are not registered there).
+ * (compaction-check / pre-request / overflow-rescue: user hooks are not
+ * registered there).
  */
 export type HookPosition =
   | "run-before"
@@ -32,6 +33,7 @@ export type HookPosition =
   | "tool-after"
   | "turn-boundary"
   | "compaction-check"
+  | "pre-request"
   | "overflow-rescue"
   | "compaction-after"
   | "think-after"
@@ -68,6 +70,9 @@ export interface HookContextMap {
   "turn-boundary": Record<string, never>
   /** 迭代边界中途压缩判定（内置独占）。返回 ActiveSummary = 压缩后的新视图。 */
   "compaction-check": Record<string, never>
+  /** 每次组装模型请求前（内置独占；single 压缩档的同步检查位，含首次请求）。
+   *  返回 ActiveSummary = 压缩后的新视图，从本请求起生效。 */
+  "pre-request": Record<string, never>
   /** 上下文溢出急救（内置独占）。返回 ActiveSummary = 换视图整次重发。 */
   "overflow-rescue": { error: string }
   /** 一次压缩完成后。返回值忽略。 */
@@ -91,6 +96,7 @@ export type HookResultMap = {
   "tool-after": void
   "turn-boundary": Message[]
   "compaction-check": ActiveSummary | null
+  "pre-request": ActiveSummary | null
   "overflow-rescue": ActiveSummary | null
   "compaction-after": void
   "think-after": void

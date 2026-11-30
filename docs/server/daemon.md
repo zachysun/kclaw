@@ -76,7 +76,10 @@ createConfigNotifier + createProviderResolver(config)
                                     见"provider 解析"：resolver 按条目建连并缓存客户端
                                     （llm/embed 两个缓存），启动客户端与每 run 的 llmForRun
                                     都出自它；创建后立即订阅 providers 配置变更通知，收到即
-                                    整体清空缓存（签名检查保留为优化）
+                                    整体清空缓存（签名检查保留为优化）。随后逐个 scripted
+                                    条目做启动即校验（脚本文件存在且默认导出是函数，否则
+                                    拒绝启动——评测 config 是程序生成的，快速失败是有意
+                                    破例，见 provider.md）
 new EventBus()                      总线先于 store 构造：store 的写入完成通知回调要发
                                     session.appended 总线帧（先写入后广播，审计页等
                                     订阅方据此增量拉取事件流，见 realtime/protocol）
@@ -156,14 +159,18 @@ createTeamHost / new GoalLoopHost   团队宿主（见 agent-team.md）与 /goal
                                     的测试与运行客户端共用注入实现）；两 host 注册到 RunManager
                                     的同一空闲边缘（onSessionIdle：team pump → goal 检查），
                                     goal 检查自查忙闲，team 刚投递的下一轮只会让它跳过
-new ProcessRegistry({noticesPath, onRegister})
+new ProcessRegistry({noticesPath, onRegister})?
                                     后台进程注册表（bash run_in_background 的结算方，
-                                    见 tools.md）：onRegister 发 process.started；
-                                    onNotice 按退出码发 process.completed/process.failed，
-                                    并把完成通知经 run.enqueue(trigger:"process"，
-                                    note kind:"process") 投递属主会话：忙会话排队、
-                                    闲会话唤醒；未送达通知持久化在
-                                    <home>/process-notices.jsonl，投递成功才删行
+                                    见 tools.md）：条件创建——`bash.runInBackground = false`
+                                    且通知日志里没有待处理行时不建（评测 home 即此形态，
+                                    后台进程从源头不存在）；开关之前开着时留下的旧进程与
+                                    未投递通知仍要收编与投递，此时照常建注册表，只是不交
+                                    给下方的 RunManager（工具清单照样没有这组）。onRegister 发
+                                    process.started；onNotice 按退出码发
+                                    process.completed/process.failed，并把完成通知经
+                                    run.enqueue(trigger:"process"，note kind:"process")
+                                    投递属主会话：忙会话排队、闲会话唤醒；未送达通知持久化
+                                    在 <home>/process-notices.jsonl，投递成功才删行
 new RunManager({...})               注入 usageStore、recordChoreUsage（后台通道的用量记录，见上）、
                                     hooks: hookRegistry（每 run 的 hook 链来源，见上）、
                                     memory、skillsEvolution（run 收尾钩子
@@ -176,7 +183,8 @@ new RunManager({...})               注入 usageStore、recordChoreUsage（后�
                                     extraTools: (workdir) => mcpManager.toolsFor(workdir)
                                     （恒定组装，见上；每 run 按会话工作目录取用，惰性
                                     连接由 toolsFor 内部 kick）、
-                                    processes: processRegistry（见上）、
+                                    processes: processRegistry（见上；`bash.runInBackground
+                                    = false` 时不传、这项消失，工具清单少这组）、
                                     cronScheduler: crons（4 个 cron 工具的来源；
                                     cron 触发的 run 只注册 cron_list）、
                                     goalHost（3 个 goal 工具与空闲检查的来源）、
@@ -226,7 +234,8 @@ startSkillCurator({...})            技能 curator 调度：每日本地时间�
 startSpillRetention({...})          spill 保留期清理：`sessions.spillRetentionDays` 为正时每小时扫一次
                                     `<home>/spill`，删掉 mtime 超过保留期的文件；为 0（默认）时只确保
                                     目录存在、不建定时器（见 storage.md 的溢出目录一节）
-void processRegistry.adopt()        后台进程收编：读 process-notices.jsonl 的行并按进程去重
+void processRegistry.adopt()        后台进程收编（注册表存在时才有这一步，见上）：读
+                                    process-notices.jsonl 的行并按进程去重
                                     （结算行优先于 running 行），活的重进注册表、
                                     已终止的 running 行补发退出码未知的合成通知（此时 run 已就绪，
                                     enqueue 安全）；失败只记日志，不阻塞启动

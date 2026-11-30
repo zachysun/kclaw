@@ -13,6 +13,8 @@
 
 外围还有三个配套部分：`session_search` 工具（检索函数 `packages/core/src/tools/session-search.ts`，直接扫描会话事件流）让压缩掉的内容"找得回来"；手动压缩（`RunManager.compactSession` + HTTP/CLI/web 三个入口）让用户能主动发起压缩；压缩审计（事件流里的 `compaction` 事件）让压缩之后仍能查到记录。调模型与写入磁盘的编排在 core 的压缩引擎 `Compactor`（见上文第 2 层）完成，`RunManager` 只保留手动压缩入口。
 
+以上全部机制属于默认的 `waterline` 实现档。压缩的自动触发时机可经 `sessions.compactStrategy` 切换：`single` 档把检查挪到每次组装模型请求前（含首次请求，发送要等这次压缩完成），`off` 档不执行任何自动压缩；档位定义与取舍见下文配置表与 ADR-0005（评测消融的动机见 [eval](../cli/eval.md)）。
+
 ---
 
 ## 设计决策
@@ -388,6 +390,11 @@ llm.stream({ system: <人格>, messages: [
 | `compactPanicRatio` | `0.90` | 红线：中途压缩触发线 |
 | `compactTargetRatio` | `0.33` | 压缩后保留部分的目标大小（占 budget 比例） |
 | `toolResultKeep` | `0` | 发送时保留工具结果原文的**最多条数**（budget 驱动省略的条数上限）；`0` = 不按条数省略（默认，保 prompt cache 前缀稳定），`N≥1` = 启用滚动省略 |
+| `compactStrategy` | `"waterline"` | 压缩实现档（ADR-0005）：`waterline` 五条阈值线（默认，本文全部机制）；`single` 单阈值同步压缩——每次组装模型请求前检查占用，超过阈值线就先压到目标占比再发请求（含首次请求，检查位是内置钩子的 `pre-request` 位置；五条线的三个钩子与压缩器活跃段复查在 single 档不触发）；`off` 不执行任何压缩，上下文超出 budget 由 provider 自然处理（溢出急救在 off 档也关闭；`/compact` 手动压缩不受档位约束） |
+| `compactSingleThreshold` | `0.80` | single 档的触发线（budget 占比）；仅 `compactStrategy: "single"` 时生效 |
+| `compactSingleTarget` | `0.33` | single 档压缩后的目标占比（budget 占比）；仅 `compactStrategy: "single"` 时生效 |
+
+策略键的校验是有意破例：`compactStrategy` 非法、或 single 两占比越出 (0,1] 或阈值不大于目标时，config 加载直接抛错、daemon 拒绝启动（loadConfig 其余键从不抛错；评测 config 是运行器按变体声明程序生成的，静默回退会让消融在错误配置下静默运行）。
 
 模型条目侧的两个可选字段（`providers.entries.<key>`）：`contextWindow` 是该模型的上下文窗口，作为 budget 上限参与 `resolveContextTokens` 的 min 解析；`maxOutput` 是单次回复的输出上限，run 组装经 agent 循环随每个请求下发为 `max_tokens`（默认不下发，沿用供应商默认）。
 

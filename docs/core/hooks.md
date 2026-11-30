@@ -12,17 +12,17 @@ run 的扩展点收进一组固定位置，内置行为与用户写的 hook 挂�
 
 ## 设计决策
 
-- **位置网格是封闭枚举**：`HookPosition` 是 14 个命名位置的联合类型。位置只开在"真实存在改动需求的地方"（改写用户消息、改写模型视图、注入引导、压缩判定……），没有改动需求的地方不开位置。加一个位置 = 更新 `HookContextMap`/`HookResultMap` 两张契约表，编译器会走查每一个使用方（封闭原则）。
+- **位置网格是封闭枚举**：`HookPosition` 是 15 个命名位置的联合类型。位置只开在"真实存在改动需求的地方"（改写用户消息、改写模型视图、注入引导、压缩判定……），没有改动需求的地方不开位置。加一个位置 = 更新 `HookContextMap`/`HookResultMap` 两张契约表，编译器会走查每一个使用方（封闭原则）。
 - **注册接口是唯一挂载入口**：内置闭包、用户文件、测试注入，全部经 `HookChain.register` 进链。引擎不区分内置 hook 与外部 hook，它自己就是这套机制的第一批用户。
 - **失败时怎么办由文件自己声明，默认放行**：用户文件可声明 `failure: "skip"`（默认，失败即跳过、只发一条 `hook.failed`，run 照常继续）或 `"deny"`（失败时否决所在环节，在 `tool-before` 位置上就是该工具不执行，fail-closed 自选档）；声明 `"fatal"` 的用户文件拒绝装载（用户代码没有终止整个 run 的权力）。引擎内置 hook 在必须让错误传播出去的环节使用 `fatal`（如用户消息持久化）。
-- **改写权只开在四处**：`run-before`（用户消息）、`llm-before`（模型视图）、`system-before`（系统提示词追加段落）、`system-after`（系统提示词终稿）。其余位置是观察（返回值忽略）或内置独占的决策位（`compaction-check`/`overflow-rescue`：压缩判定闭包着压缩引擎，这两个位置目前只有内置 hook 注册）。
+- **改写权只开在四处**：`run-before`（用户消息）、`llm-before`（模型视图）、`system-before`（系统提示词追加段落）、`system-after`（系统提示词终稿）。其余位置是观察（返回值忽略）或内置独占的决策位（`compaction-check`/`pre-request`/`overflow-rescue`：压缩判定闭包着压缩引擎，这三个位置目前只有内置 hook 注册）。
 - **权限与确认不进 hook 链**：工具执行前的权限裁决保持循环的控制流（`tool-before` 位置观察 + deny 否决权，见上）。把"允许/拒绝/确认"做成可改写 hook 等于把安全边界交给目录里的文件，收益配不上风险；`deny` 档只用来表达"hook 失败时宁可不放行"，hook 本身没有主动裁决权。
 - **每个 run 重新扫描，以文件为准**：用户 hook 目录在每次 run 开始时重扫（与技能同一套思路），改文件下一轮生效、不重启 daemon。装载失败按"文件名+mtime+错误"去重后发一次 `hook.failed {phase:"load"}` 事件：管理接口持续显示失败，事件流里不会反复出现同一条失败。
 - **hook 名即文件名**：用户 hook 的身份是文件基名，同名文件重复扫描整体替换（后扫的版本胜出）。
 
 ---
 
-## 位置网格（14 个）
+## 位置网格（15 个）
 
 值与契约的陈列见 [reference/hooks](../reference/hooks.md)（ctx / 返回类型 / 改写性 / 内置 hook 清单）。
 
@@ -37,6 +37,7 @@ run 的扩展点收进一组固定位置，内置行为与用户写的 hook 挂�
 | `tool-after` | 单个工具执行完成后 | `{ toolCall, result }` | 忽略 | 观察结果 |
 | `turn-boundary` | 迭代边界（工具批次后、下一轮调用前） | `{}` | `Message[]` | 注入消息（内置：引导缓冲 drain） |
 | `compaction-check` | 迭代边界的中途压缩判定（内置独占） | `{}` | `ActiveSummary \| null` | 决策位：返回新视图 = 压缩生效 |
+| `pre-request` | 每次组装模型请求前、含首次请求（内置独占） | `{}` | `ActiveSummary \| null` | 决策位：返回新视图 = 压缩生效，从本请求起生效（single 压缩档的同步检查位，见 [compaction](./compaction.md)） |
 | `overflow-rescue` | 上下文超限急救（内置独占） | `{ error }` | `ActiveSummary \| null` | 决策位：返回新视图 = 换视图整次重发 |
 | `compaction-after` | 一次压缩完成后 | `{ phase, result }` | 忽略 | 观察压缩结果（`result` 为 ok/failed/cancelled，如实转发；压缩没发生时静默） |
 | `think-after` | 思考块完成后 | `{ block }` | 忽略 | 观察思考 |
@@ -56,7 +57,7 @@ run 的扩展点收进一组固定位置，内置行为与用户写的 hook 挂�
 - **追加型位置**：`system-before` 的返回值是段落**数组**，多个 hook 的段落依次拼接，互不覆盖。
 - **执行审计**：每条实际执行的钩子（正常返回、抛出错误、超时三种结果都记）写入一条 `hook` 持久化事件（`name` / `position` / `origin` / `outcome` / `durationMs` / `runId?`，由 runner 的 `onExecuted` 回调交给 `SessionStore.appendHook` 写入；回调自身抛出错误不影响链继续执行），与 `hook.failed` 总线事件分工：总线是实时通道（仅失败），事件流是权威记录（全量）。见 [storage](./storage.md)「会话目录与 events.jsonl」里的事件清单。
 - **失败分派**：抛出错误/超时按 `meta.failure` 分派。`fatal` 让整次 `run()` 拒绝（循环既有的各位置 catch 路径接管，错误码保持原样：`user_message_failed`、`steering_failed` 等）；`skip` 发 `hook.failed {phase:"run"}` 后继续下一个 handler；`deny` 同样发事件并继续执行完链（后面的观察者不丢），但经 `runGate` 出口把首个失败记为**否决**：`tool-before` 位置上循环据此给该工具写拒绝结果（错误结果 + `denied` note，工具不执行，run 继续）。
-- **超时**：每个 handler 都按 `config.hooks.timeoutMs`（默认 5000ms）计时，超时即算失败，走同样的 fatal/skip/deny 分派。条目可用 `meta.timeoutMs` 覆盖链 budget（`Infinity` = 不限时）：五个内置压缩 hook（background-precompact / mid-run-panic / overflow-emergency / manual-compact-flush / post-run-compaction）声明了不限时：它们的函数体是两次 provider 调用，时长由 LLM 决定；时长上限由 provider 单请求超时与 run 中止信号保底。
+- **超时**：每个 handler 都按 `config.hooks.timeoutMs`（默认 5000ms）计时，超时即算失败，走同样的 fatal/skip/deny 分派。条目可用 `meta.timeoutMs` 覆盖链 budget（`Infinity` = 不限时）：六个内置压缩 hook（background-precompact / mid-run-panic / single-precompact / overflow-emergency / manual-compact-flush / post-run-compaction）声明了不限时：它们的函数体是两次 provider 调用，时长由 LLM 决定；时长上限由 provider 单请求超时与 run 中止信号保底。
 - **空位置零开销**：没有注册任何 handler 的位置同步短路返回 `undefined`，`has()` 为 false（循环据此判断要不要走进某个分支，如 overflow-rescue）。
 
 ---
@@ -68,7 +69,7 @@ run 的扩展点收进一组固定位置，内置行为与用户写的 hook 挂�
 ```js
 // ~/.kclaw/hooks/echo-every-tool.js
 export const hook = {
-  position: "tool-after",   // 必填：14 个位置之一
+  position: "tool-after",   // 必填：15 个位置之一
   description: "记录每个工具的产出",   // 可选
   enabled: true,            // 可选，默认 true
   order: 1000,              // 可选，默认 1000
@@ -100,12 +101,13 @@ export default async (ctx) => {
 | 10 | `skill-wrap` | llm-before | skip | 技能与 `@` 文件指定的隐式包装（只改模型视图；run 组装把两份包装文本合并成一份 `llmUserText`） |
 | 10 | `retry-notify` | llm-retry | skip | 把 provider 重试转成 `llm.failed {willRetry:true}` 事件 |
 | 10 | `steering-drain` | turn-boundary | fatal | 取走队列的引导缓冲并注入对话 |
-| 5 | `background-precompact` | compaction-check | skip | 预压区间的后台压缩派发（非阻塞，见 [compaction](./compaction.md) 机制四） |
-| 10 | `mid-run-panic` | compaction-check | skip | 红线阈值触发的中途压缩判定（`null` = 不压缩）；先应用暂存的后台结果，遇正在执行的后台压缩先等 |
-| 10 | `overflow-emergency` | overflow-rescue | skip | 超限急救压缩（换视图整次重发）；先中止正在执行的后台压缩 |
+| 5 | `background-precompact` | compaction-check | skip | 预压区间的后台压缩派发（非阻塞，见 [compaction](./compaction.md) 机制四；single/off 档不触发） |
+| 10 | `mid-run-panic` | compaction-check | skip | 红线阈值触发的中途压缩判定（`null` = 不压缩）；先应用暂存的后台结果，遇正在执行的后台压缩先等（single/off 档不触发） |
+| 10 | `single-precompact` | pre-request | skip | single 压缩档的请求前同步检查：每次组装模型请求前（含首次）按单阈值判定，仅 `compactStrategy: "single"` 时生效（见 [compaction](./compaction.md)） |
+| 10 | `overflow-emergency` | overflow-rescue | skip | 超限急救压缩（换视图整次重发）；先中止正在执行的后台压缩（off 档也关闭） |
 | 10 | `usage-ledger` | run-after | skip | 记录本次 run 的用量 |
 | 15 | `manual-compact-flush` | run-after | skip | 执行运行忙时排队的 /compact（在自动收尾压缩之前） |
-| 20 | `post-run-compaction` | run-after | skip | 上下文到达黄线时触发的收尾压缩（估算前等正在执行的后台压缩结束；压缩失败只记日志，不影响 run 收尾） |
+| 20 | `post-run-compaction` | run-after | skip | 上下文到达黄线时触发的收尾压缩（估算前等正在执行的后台压缩结束；压缩失败只记日志，不影响 run 收尾；single/off 档不触发） |
 | 30 | `follow-check` | run-after | skip | 排一个记忆空闲检查（调度器补查） |
 | 40 | `skill-follow-check` | run-after | skip | 技能进化的零成本粗查：范围内卷入技能（skill_read/skill_list 工具块或 `/技能名` 指名）才排提炼空闲检查；`skills.evolution` 未启用或 `idleMinutes<=0` 时直接跳过 |
 | 10 | `system-materials` | system-before | skip | 收集 L2 认知与技能清单两个提示词段（即 live 段） |
@@ -118,7 +120,7 @@ export default async (ctx) => {
 
 ## 管理接口
 
-`GET /hooks`（`packages/server/src/routes/hooks.ts`，Bearer 保护）返回 `{ builtin, user }`：`builtin` 是 15 条内置 hook 定义（名字/位置/描述/failure，不依赖运行态，从 `BUILTIN_HOOK_SPECS` 唯一定义来源投影而来）；`user` 是 `HookRegistry.list()` 的用户侧视图（健康、禁用、装载失败三类都在，失败条目 `position:"?"` 且带 `error` 原因）。CLI 与 WebUI 的 hook 管理页共用这份只读快照。
+`GET /hooks`（`packages/server/src/routes/hooks.ts`，Bearer 保护）返回 `{ builtin, user }`：`builtin` 是 16 条内置 hook 定义（名字/位置/描述/failure，不依赖运行态，从 `BUILTIN_HOOK_SPECS` 唯一定义来源投影而来）；`user` 是 `HookRegistry.list()` 的用户侧视图（健康、禁用、装载失败三类都在，失败条目 `position:"?"` 且带 `error` 原因）。CLI 与 WebUI 的 hook 管理页共用这份只读快照。
 
 ---
 
@@ -131,7 +133,7 @@ export default async (ctx) => {
 ## 错误处理
 
 - **装载失败不影响 run**：损坏形态（语法错误、未知 position、缺 `hook` 导出或 default 函数、非法 failure 值）只成为一条装载失败条目，不拖垮目录里其他文件、不导致 daemon 崩溃；按"文件名 + mtime + 错误"去重后发一次 `hook.failed {phase:"load"}`，管理接口持续显示失败。
-- **超时按失败分派**：每个 handler 按 `config.hooks.timeoutMs`（默认 5000 毫秒）计时，超时走与抛出错误同样的 fatal、skip、deny 分派；条目 `meta.timeoutMs` 可覆盖，五个内置压缩 hook 声明不限时（时长由 provider 单请求超时与 run 中止信号保底）。
+- **超时按失败分派**：每个 handler 按 `config.hooks.timeoutMs`（默认 5000 毫秒）计时，超时走与抛出错误同样的 fatal、skip、deny 分派；条目 `meta.timeoutMs` 可覆盖，六个内置压缩 hook 声明不限时（时长由 provider 单请求超时与 run 中止信号保底）。
 
 ## Reference
 

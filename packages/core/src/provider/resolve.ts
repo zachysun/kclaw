@@ -2,6 +2,7 @@ import type { KclawConfig, ProviderEntry } from "../storage/config.js"
 import type { LlmClient, LlmRequest, LlmStreamEvent } from "./types.js"
 import { createEmbeddingClient, type EmbeddingClient } from "../memory/embeddings.js"
 import { createProviderClient } from "./factory.js"
+import { createScriptedClient } from "./scripted.js"
 import { resolveProviderFormat } from "../storage/config.js"
 
 /** `value` when non-empty, else the env var, else "" (config wins, env falls back). */
@@ -120,6 +121,13 @@ export function createProviderResolver(cfg: KclawConfig, fetchImpl?: typeof fetc
   const llmOf = (entryKey?: string): LlmClient => {
     const entry = (entryKey !== undefined ? cfg.providers.entries[entryKey] : undefined)
       ?? cfg.providers.entries[cfg.providers.default]
+    // scripted 格式不进缓存也不走延迟解析：每次 llmOf 调用一个新客户端
+    // 实例（脚本模块随之新载入）——脚本内部的游标状态随 run 重置，每个
+    // trial 从第 0 段重新开始；后台通道（autoname/压缩摘要/记忆提取）经
+    // 同一条解析链各自拿新实例、按请求的 system 前缀分流（脚本作者侧约定）。
+    if (entry !== undefined && resolveProviderFormat(entry) === "scripted") {
+      return createScriptedClient(entry.script ?? "")
+    }
     if (entry === undefined || entry.baseUrl === "") return deferredClient(entry)
     // promptCache participates in the signature so flipping the flag rebuilds
     // the client — and with it any in-instance "markers rejected" verdict.
