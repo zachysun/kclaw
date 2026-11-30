@@ -1,8 +1,16 @@
 category = "whole-harness"
-timeout_sec = 120
-difficulty = "medium"
-expert_time_estimate_min = 10
-junior_time_estimate_min = 25
+timeout_sec = 900
+difficulty = "easy"
+expert_time_estimate_min = 20
+junior_time_estimate_min = 70
+
+# 出处（逐字 vendor，题目内容一字未改）：Terminal-Bench original-tasks/
+# assign-seats（Apache-2.0，作者 Jeong Shin）。唯一的机械翻译是挂载点——
+# Docker 的 /app 换成 kclaw 工作区当前目录。
+[metadata]
+source = "terminal-bench original-tasks/assign-seats"
+license = "Apache-2.0"
+adaptation = "paths only: /app -> workspace"
 
 [[variant]]
 name = "自检"

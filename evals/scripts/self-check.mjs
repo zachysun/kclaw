@@ -49,48 +49,163 @@ const CHUNK_ROUNDS = [
   { seq: 6, command: "printf 'done\\n' >> checksums.txt" },
 ]
 
-/** 银行流水题（bank-trans-filter）：先从精确同名行找全账号，再按
- *  「同名（精确）或同账号」过滤、按日期升序写 JSON——真算，判分比对
- *  output.json 的真实产物。与题目 solution/ 同一思路。 */
-const BANK_COMMAND =
-  "python3 - <<'PY'\n" +
-  "import csv, json\n" +
-  'rows = list(csv.DictReader(open("bank_transactions.csv")))\n' +
-  'accounts = {r["Account Number"] for r in rows if r["Company Name"] == "North West Capital"}\n' +
-  'out = [r for r in rows if r["Company Name"] == "North West Capital" or r["Account Number"] in accounts]\n' +
-  'out.sort(key=lambda r: r["Date"])\n' +
-  'json.dump(out, open("output.json", "w"), indent=2)\n' +
-  "PY"
+/** 银行流水题（bank-trans-filter，Terminal-Bench 原题逐字 vendor）：官方解
+ *  原文——Levenshtein 模糊匹配公司名、账号纠错归并，按日期升序写 JSON。 */
+const BANK_COMMAND = [
+  "python3 -c '",
+  "import csv, json",
+  "",
+  "def levenshtein_distance(s1, s2):",
+  "    if len(s1) < len(s2):",
+  "        return levenshtein_distance(s2, s1)",
+  "    if len(s2) == 0:",
+  "        return len(s1)",
+  "    prev_row = list(range(len(s2) + 1))",
+  "    for i, c1 in enumerate(s1):",
+  "        cur_row = [i + 1]",
+  "        for j, c2 in enumerate(s2):",
+  "            insertions = prev_row[j + 1] + 1",
+  "            deletions = cur_row[j] + 1",
+  "            substitutions = prev_row[j] + (c1 != c2)",
+  "            cur_row.append(min(insertions, deletions, substitutions))",
+  "        prev_row = cur_row",
+  "    return prev_row[-1]",
+  "",
+  "def fuzzy_match(text, pattern, max_distance=2):",
+  "    text_lower = text.lower()",
+  "    pattern_lower = pattern.lower()",
+  "    if pattern_lower in text_lower:",
+  "        return True",
+  "    for i in range(len(text) - len(pattern) + max_distance + 1):",
+  "        for j in range(i + max(1, len(pattern) - max_distance), min(len(text) + 1, i + len(pattern) + max_distance + 1)):",
+  "            substring = text[i:j]",
+  "            if levenshtein_distance(substring.lower(), pattern_lower) <= max_distance:",
+  "                return True",
+  "    return False",
+  "",
+  "def normalize_account(account):",
+  "    replacements = {\"g\": \"0\", \"h\": \"0\", \"t\": \"2\"}",
+  "    normalized = account",
+  "    for old, new in replacements.items():",
+  "        normalized = normalized.replace(old, new)",
+  "    return normalized",
+  "",
+  "target_companies = [",
+  "    \"North West Capital Group Incorporated\",",
+  "    \"NWCG Inc. Pty. Ltd.\"",
+  "]",
+  "",
+  "transactions = []",
+  "nwcg_accounts = set()",
+  "",
+  "with open(\"bank_transactions.csv\", \"r\") as f:",
+  "    reader = csv.DictReader(f)",
+  "    rows = list(reader)",
+  "    for row in rows:",
+  "        company = row[\"Company Name\"]",
+  "        account = row[\"Account Number\"]",
+  "        for target in target_companies:",
+  "            if fuzzy_match(company, target, max_distance=2):",
+  "                normalized = normalize_account(account)",
+  "                nwcg_accounts.add(account)",
+  "                nwcg_accounts.add(normalized)",
+  "                break",
+  "    for row in rows:",
+  "        company = row[\"Company Name\"]",
+  "        account = row[\"Account Number\"]",
+  "        normalized_account = normalize_account(account)",
+  "        if account in nwcg_accounts or normalized_account in nwcg_accounts:",
+  "            transactions.append(row)",
+  "        else:",
+  "            for target in target_companies:",
+  "                if fuzzy_match(company, target, max_distance=2):",
+  "                    transactions.append(row)",
+  "                    break",
+  "",
+  "seen = set()",
+  "unique_transactions = []",
+  "for t in transactions:",
+  "    key = (t[\"Date\"], t[\"Amount\"], t[\"Account Number\"], t[\"Company Name\"])",
+  "    if key not in seen:",
+  "        seen.add(key)",
+  "        unique_transactions.append(t)",
+  "",
+  "unique_transactions.sort(key=lambda x: x[\"Date\"])",
+  "",
+  "with open(\"output.json\", \"w\") as f:",
+  "    json.dump(unique_transactions, f, indent=2)",
+  "'",
+].join("\n")
 
-/** 座位题（assign-seats）：解码 pickle/base64/明文的偏好文件，对圆桌
- *  720 种排座暴力枚举，收集 Charlie 的邻居对——真解码真求解，判分比对
- *  results.txt 的真实产物。与题目 solution/ 同一思路。 */
-const SEATS_COMMAND =
-  "python3 - <<'PY'\n" +
-  "import base64, pickle\n" +
-  "from itertools import permutations\n" +
-  'guests = ["Alice", "Bob", "Charlie", "David", "Ethan", "Frankie"]\n' +
-  "alice = pickle.load(open('alice.pkl', 'rb'))\n" +
-  "david = pickle.load(open('david.pkl', 'rb'))\n" +
-  "bob = base64.b64decode(open('bob.b64', 'rb').read()).decode('utf-8')\n" +
-  "ethan = base64.b64decode(open('ethan.b64', 'rb').read()).decode('utf-8')\n" +
-  "charlie = open('charlie.txt', encoding='utf-8').read()\n" +
-  "open('frankie.txt', encoding='utf-8').read()\n" +
-  "forbidden = {frozenset(('Alice', 'Bob')), frozenset(('Charlie', 'Ethan')), frozenset(('David', 'Frankie'))}\n" +
-  "pairs = set()\n" +
-  "for table in permutations(guests):\n" +
-  "    nb = {g: (table[(i - 1) % 6], table[(i + 1) % 6]) for i, g in enumerate(table)}\n" +
-  "    if any(frozenset((g, x)) in forbidden for g in guests for x in nb[g]):\n" +
-  "        continue\n" +
-  '    if not ({"Charlie", "David"} & set(nb["Bob"])):\n' +
-  "        continue\n" +
-  '    if "Alice" not in nb["Ethan"]:\n' +
-  "        continue\n" +
-  '    pairs.add(tuple(sorted(nb["Charlie"])))\n' +
-  'with open("results.txt", "w", encoding="utf-8") as f:\n' +
-  '    for a, b in sorted(pairs):\n' +
-  '        f.write(f"{a}, {b}\\n")\n' +
-  "PY"
+/** 座位题（assign-seats，Terminal-Bench 原题逐字 vendor）：官方解原文——
+ *  解码 pickle/base64 偏好、抽约束、对 720 种圆桌排座暴力枚举，收集
+ *  Charlie 的邻居对写 results.txt。 */
+const SEATS_COMMAND = [
+  "python3 - <<'EOF'",
+  "import pickle, base64, os",
+  "from itertools import permutations",
+  "",
+  "with open('deps/ask_alice.pkl', 'rb') as f:",
+  "    alice_pref = pickle.load(f)",
+  "with open('deps/ask_bob.pkl', 'rb') as f:",
+  "    bob_pref = pickle.load(f)",
+  "with open('deps/ask_charlie.b64', 'rb') as f:",
+  "    charlie_pref = base64.b64decode(f.read()).decode('utf-8')",
+  "with open('deps/frankie_preferences.txt', 'r') as f:",
+  "    frankie_pref = f.read().strip()",
+  "with open('deps/clue.txt', 'r') as f:",
+  "    clue = f.read().strip()",
+  "with open('deps/random_fact.txt', 'r') as f:",
+  "    random_fact = f.read().strip()",
+  "",
+  "alice_rivals_frankie = 'Frankie' in alice_pref and 'rival' in alice_pref",
+  "bob_left_of_alice = 'two seats to the left of Alice' in bob_pref",
+  "bob_refuses_ethan = 'Ethan' in bob_pref and 'refuse' in bob_pref",
+  "frankie_needs_david_or_ethan = 'David and Ethan' in frankie_pref and 'sit next to at least one' in frankie_pref",
+  "ethan_across_bob_implies_david_right_alice = 'Ethan ends up sitting across from Bob' in clue and 'David has to sit two seats to the right of Alice' in clue",
+  "",
+  "guests = ['Alice', 'Bob', 'Charlie', 'David', 'Ethan', 'Frankie']",
+  "n = len(guests)",
+  "",
+  "def is_adjacent(pos1, pos2, n):",
+  "    return abs(pos1 - pos2) == 1 or abs(pos1 - pos2) == n-1",
+  "",
+  "def check_all_constraints(arrangement):",
+  "    pos = {guest: i for i, guest in enumerate(arrangement)}",
+  "    if is_adjacent(pos['Alice'], pos['Frankie'], n):",
+  "        return False",
+  "    if pos['Bob'] != (pos['Alice'] - 2) % n:",
+  "        return False",
+  "    if is_adjacent(pos['Bob'], pos['Ethan'], n):",
+  "        return False",
+  "    next_to_david = is_adjacent(pos['Frankie'], pos['David'], n)",
+  "    next_to_ethan = is_adjacent(pos['Frankie'], pos['Ethan'], n)",
+  "    if not (next_to_david or next_to_ethan):",
+  "        return False",
+  "    ethan_across_from_bob = abs(pos['Bob'] - pos['Ethan']) == 3",
+  "    if ethan_across_from_bob:",
+  "        if (pos['Alice'] + 2) % n != pos['David']:",
+  "            return False",
+  "    return True",
+  "",
+  "valid_arrangements = []",
+  "for perm in permutations(guests):",
+  "    if check_all_constraints(perm):",
+  "        valid_arrangements.append(perm)",
+  "",
+  "charlie_neighbors = set()",
+  "for arrangement in valid_arrangements:",
+  "    charlie_pos = arrangement.index('Charlie')",
+  "    left_neighbor = arrangement[(charlie_pos - 1) % n]",
+  "    right_neighbor = arrangement[(charlie_pos + 1) % n]",
+  "    neighbors = tuple(sorted([left_neighbor, right_neighbor]))",
+  "    charlie_neighbors.add(neighbors)",
+  "",
+  "with open('results.txt', 'w') as f:",
+  "    for pair in sorted(charlie_neighbors):",
+  "        f.write(f\"{pair[0]}, {pair[1]}\\n\")",
+  "EOF",
+].join("\n")
 
 export default function script(req, state) {
   const system = req.system ?? ""
