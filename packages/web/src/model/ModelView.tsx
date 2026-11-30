@@ -52,6 +52,13 @@ const FORMAT_OPTIONS: Record<ApiFormat, string> = {
 
 const entryFormat = (e: ProviderEntryView): ApiFormat => resolveFormat(e.format)
 
+/** 自定义表单可选的线格式：scripted 不在其中。它由评测运行器程序组装进
+ *  评测 config（spec：scripted 的唯一用途是评测链路自检），人手建不出合法
+ *  的 scripted 条目——REST 条目校验要求 http(s) 的 baseUrl 且不搬运 script
+ *  字段，表单里给了选项只会以费解的报错收场。展示标签保留：
+ *  `kclaw web --home <评测目录>` 下 scripted 条目照常显示。 */
+const FORM_FORMAT_IDS: readonly ApiFormat[] = PROVIDER_WIRE_FORMAT_IDS.filter((id) => id !== "scripted")
+
 interface FormState {
   /** Entry name being edited; null = a new entry. */
   editing: string | null
@@ -306,7 +313,7 @@ export function ModelView({ api, notice }: {
                 value={form.format}
                 onChange={(e) => setForm({ ...form, format: e.target.value as ApiFormat, models: null })}
               >
-                {PROVIDER_WIRE_FORMAT_IDS.map((id) => (
+                {FORM_FORMAT_IDS.map((id) => (
                   <option key={id} value={id}>{FORMAT_OPTIONS[id]}</option>
                 ))}
               </select>
@@ -461,21 +468,28 @@ export function ModelView({ api, notice }: {
                       设为默认
                     </button>
                   )}
-                  <button
-                    type="button"
-                    data-testid={`model-verify-${name}`}
-                    disabled={probing !== null}
-                    onClick={() => void verifyEntry(name)}
-                  >
-                    {probing === `entry:${name}` ? "验证中…" : "验证"}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid={`model-edit-${name}`}
-                    onClick={() => { setFormError(null); setConfirmDelete(null); setForm(formFromEntry(name, e)) }}
-                  >
-                    编辑
-                  </button>
+                  {/* scripted 条目（评测目录经 kclaw web --home 看到）没有这两
+                      个操作：连通测试对 scripted 恒抛错，编辑表单也不接受
+                      scripted（见 FORM_FORMAT_IDS）。删除照常可用。 */}
+                  {entryFormat(e) !== "scripted" && (
+                    <>
+                      <button
+                        type="button"
+                        data-testid={`model-verify-${name}`}
+                        disabled={probing !== null}
+                        onClick={() => void verifyEntry(name)}
+                      >
+                        {probing === `entry:${name}` ? "验证中…" : "验证"}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`model-edit-${name}`}
+                        onClick={() => { setFormError(null); setConfirmDelete(null); setForm(formFromEntry(name, e)) }}
+                      >
+                        编辑
+                      </button>
+                    </>
+                  )}
                   <button type="button" data-testid={`model-delete-${name}`} onClick={() => void remove(name)}>
                     删除
                   </button>

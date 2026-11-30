@@ -157,6 +157,37 @@ describe("ModelView", () => {
     })
   })
 
+  it("custom form offers no scripted option; a scripted entry shows its badge but no verify/edit actions", async () => {
+    // scripted 条目由评测运行器程序组装（spec：唯一用途是评测链路自检），
+    // REST 条目校验要求 http(s) 的 baseUrl 且不搬运 script——表单给了选项
+    // 也只会以费解的报错收场，这里钉死它不出现。
+    const api = fakeApi()
+    const { container } = await mount(api)
+    await act(async () => {
+      q(container, "model-add").click()
+    })
+    await act(async () => {
+      q(container, "model-form-mode-custom").click()
+    })
+    const options = Array.from((q(container, "model-form-format") as HTMLSelectElement).options).map((o) => o.value)
+    expect(options).toEqual(["openai", "anthropic"])
+
+    // scripted 条目（评测目录经 kclaw web --home 看到）：徽标照常显示；
+    // 连通测试对 scripted 恒抛错、编辑表单不认 scripted——两个按钮都不出
+    // 现；删除照常可用。
+    const scriptedSnapshot = {
+      default: "self-check",
+      entries: { "self-check": { format: "scripted", baseUrl: "", apiKey: "", model: "self-check" } },
+      presets: SNAPSHOT.presets,
+    }
+    api.get = vi.fn(async (path: string) => (path === "/providers" ? scriptedSnapshot : [])) as unknown as FakeApi["get"]
+    const second = await mount(api)
+    expect(q(second.container, "model-entry-self-check").textContent).toContain("脚本化")
+    expect(second.container.querySelector('[data-testid="model-verify-self-check"]')).toBeNull()
+    expect(second.container.querySelector('[data-testid="model-edit-self-check"]')).toBeNull()
+    expect(q(second.container, "model-delete-self-check")).toBeDefined()
+  })
+
   it("edits an entry: name stays editable (blank keeps it), blank key stays blank in the payload, fetch rides the stored key", async () => {
     const api = fakeApi()
     const { container } = await mount(api)

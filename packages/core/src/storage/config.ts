@@ -61,7 +61,9 @@ export interface SandboxConfig {
    * 读遮蔽路径列表：bash 子进程读不到这些目录（Seatbelt 在宽读放行前插
    * deny、bwrap 对应路径挂空 tmpfs）。评测专用——评测 daemon 的 config 写入
    * 题库根与评测 home，让被测模型读不到判据、参考解与访问凭证；日常
-   * config 不设置。workspace 位于遮蔽目录之下时，profile 会显式放行它。
+   * config 不设置。实测约束：Seatbelt 的 deny 优先于 allow，遮蔽目录不得
+   * 包含 workspace，否则 workspace 在沙箱内一并不可读（见 sandbox/provider.ts
+   * 的 maskRead 注释）。
    */
   maskReadPaths?: string[]
 }
