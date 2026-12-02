@@ -1,6 +1,5 @@
 /**
- * /goal 判定契约常量（原 goal/prompt.ts 拆分：文本模板搬去 prompts/goal.ts，
- * 行为契约留在域内）。判定器输出契约与循环侧检测共用这里的常量。
+ * /goal 判定契约常量（原 goal/prompt.ts 拆分：文本模板搬去 prompts/goal.ts，行为契约留在域内）。判定器输出契约与循环侧检测共用这里的常量。
  */
 import { GOAL_JUDGE_MAX_TOKENS } from "./limits.js"
 
@@ -8,8 +7,7 @@ import { GOAL_JUDGE_MAX_TOKENS } from "./limits.js"
 export const judgeMaxTokens = GOAL_JUDGE_MAX_TOKENS
 
 /**
- * 判定器"无进展"的标记串：判定器 system 提示词的输出契约（没有进展
- * 就写这个字，见 prompts/goal.ts）与循环调用侧的无进展检测共用同一常量。
+ * 判定器"无进展"的标记串：判定器 system 提示词的输出契约（没有进展就写这个字，见 prompts/goal.ts）与循环调用侧的无进展检测共用同一常量。
  * 改这个字必须两端一起变，此处是唯一出处。
  */
 export const NO_PROGRESS_MARK = "无"

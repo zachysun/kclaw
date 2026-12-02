@@ -123,12 +123,8 @@ export function validateWaterlineConfig(sessions: KclawConfig["sessions"]): void
 }
 
 /**
- * 压缩实现档：waterline（五条阈值线，现行为）、single（单阈值同步压缩，
- * 评测消融的朴素对照）、off（不压缩，机制总贡献的对照基线）。档位选择
- * 与两占比的算术归本模块；评测的变体声明写这些键、运行器组装 config，
- * 所以 loadConfig 对它们做**硬校验**（启动即失败）——这是对 loadConfig
- * 「从不抛错」纪律的一次有意破例：程序生成的配置必须快速失败，静默回退
- * 会让消融在错误配置下静默运行。
+ * 压缩实现档：waterline（五条阈值线，现行为）、single（单阈值同步压缩，评测消融的朴素对照）、off（不压缩，机制总贡献的对照基线）。
+ * 档位选择与两占比的算术归本模块；评测的变体声明写这些键、运行器组装 config，所以 loadConfig 对它们做**硬校验**（启动即失败）——这是对 loadConfig「从不抛错」纪律的一次有意破例：程序生成的配置必须快速失败，静默回退会让消融在错误配置下静默运行。
  */
 export type CompactStrategy = "waterline" | "single" | "off"
 
@@ -158,9 +154,8 @@ export function validateCompactStrategyConfig(sessions: KclawConfig["sessions"])
 }
 
 /**
- * single 档的两条线（触发线为绝对 token 数、目标占比为比率），与
- * resolveWaterlines 同一预算口径。budget 由调用方传入（run 侧是
- * resolveContextTokens 的生效预算）。
+ * single 档的两条线（触发线为绝对 token 数、目标占比为比率），与 resolveWaterlines 同一预算口径。
+ * budget 由调用方传入（run 侧是 resolveContextTokens 的生效预算）。
  */
 export function resolveSingleLines(config: KclawConfig, budget: number): { threshold: number; targetRatio: number } {
   const s = config.sessions

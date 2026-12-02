@@ -85,8 +85,7 @@ describe("discoverSkills", () => {
     symlinkSync(external, join(source, "pdf"))
     writeLinksFile(skillsDir, { links: [], extraSources: [source] })
 
-    // 已把同一内容复用为别的名字（真实语义：记录就在全局 skillsDir 的
-    // .links.json 里）→ reused=true、不冲突
+    // 已把同一内容复用为别的名字（真实语义：记录就在全局 skillsDir 的 .links.json 里）→ reused=true、不冲突
     createSkillLink({ skillsDir, name: "pdf-manual", target: external, agent: "claude", tier: "all" })
     const owned = scanSkillDirs({ global: skillsDir })
     let found = discoverSkills({ skillsDir, owned, builtin: NO_BUILTIN, pluginHomes: NO_PLUGIN })

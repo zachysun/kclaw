@@ -34,9 +34,8 @@ export interface SessionMeta {
   /**
    * fork 血缘（session.forked 事件投影，单边：只有 fork 出的新会话带）。
    * sessionId = 来源会话，messageId = 用户所点的语义分叉点（未归一化；
-   * 实际复制区间到该消息所属 run 的结束处，见 session/fork.ts）。fork 出的
-   * 会话是完全独立的普通会话：删除互不级联，与 subagent 的 parentSessionId
-   * 语义无关。
+   * 实际复制区间到该消息所属 run 的结束处，见 session/fork.ts）。
+   * fork 出的会话是完全独立的普通会话：删除互不级联，与 subagent 的 parentSessionId 语义无关。
    */
   forkedFrom?: { sessionId: string; /** 用户所点的分叉点消息；不带 messageId 且流内无消息时省略。 */ messageId?: string }
   /** 会话级 todo 清单（todo.written 事件投影，后写胜出；模型自组织草稿，见 tools/todo.ts）。 */
@@ -50,35 +49,30 @@ export interface SessionMeta {
   /** Layered compaction state, maintained by compaction events. */
   compaction?: CompactionState
   /**
-   * 冻结的系统提示词基线（提示词缓存纪律），双段独立冻结：stable（人设基础文本
-   * + 注入约定）在前不变，live（认知 + 技能清单）变化即时生效——前缀缓存按
-   * 从头逐字节相同匹配，live 变化只失效变化点之后。段级 frozenAt 记录该段
-   * 文本成为基线的时刻。下一次压缩清除此字段后随首个 system 审计事件重新
-   * 固化（基线重置点=缓存冷启动，零额外成本）。
+   * 冻结的系统提示词基线（提示词缓存纪律），双段独立冻结：stable（人设基础文本 + 注入约定）在前不变，live（认知 + 技能清单）变化即时生效——前缀缓存按从头逐字节相同匹配，live 变化只失效变化点之后。
+   * 段级 frozenAt 记录该段文本成为基线的时刻。
+   * 下一次压缩清除此字段后随首个 system 审计事件重新固化（基线重置点=缓存冷启动，零额外成本）。
    * 投影由事件推进：system 事件逐段 upsert、compaction 事件清除——事件流是权威数据。
    */
   systemBaseline?: { stable: { text: string; frozenAt: string }; live?: { text: string; frozenAt: string } }
   /** 会话级处置覆盖（/steer /wait、Web 三选）：优先于 sessions.defaultDisposition。 */
   dispositionOverride?: "steer" | "wait" | "interrupt"
   /**
-   * 事件流哈希链锚定（integrity.ts）：chainHead = 最新一行原文的 SHA-256，
-   * chainLength = 文件总行数（含未起链的旧前缀）。写入路径维护；崩溃窗口
-   * 允许落后（事件已写、meta 未写），verify 不视其为断裂并随下次追加自愈。
+   * 事件流哈希链锚定（integrity.ts）：chainHead = 最新一行原文的 SHA-256，chainLength = 文件总行数（含未起链的旧前缀）。
+   * 写入路径维护；崩溃窗口允许落后（事件已写、meta 未写），verify 不视其为断裂并随下次追加自愈。
    */
   chainHead?: string
   chainLength?: number
   /**
-   * 会话级目标快照（issue #47 /goal）：goal.set 事件全量替换、goal.cleared
-   * 删除——以事件流为权威数据，投影只跟随。终态（complete）后仍保留在 meta 里
-   * 供展示，直到用户 clear。进程内的自续开关（armed）不持久化：重启后目标
-   * 还在但不会自动继续运行（ADR-0002）。
+   * 会话级目标快照（issue #47 /goal）：goal.set 事件全量替换、goal.cleared 删除——以事件流为权威数据，投影只跟随。
+   * 终态（complete）后仍保留在 meta 里供展示，直到用户 clear。
+   * 进程内的自续开关（armed）不持久化：重启后目标还在但不会自动继续运行（ADR-0002）。
    */
   goal?: GoalSnapshot
   /**
-   * 未决 UI 卡（待用户拍板的按钮/表单卡）：message 事件追加（ui_render 结果
-   * 含交互节点时）、带 uiAction 的用户消息移除、message.truncated 按 messageId
-   * 清理（id 单调 ULID，字符串比较即创建顺序）。只存未决条目，已决即删，
-   * meta.json 体量不随之增长。会话列表接口原样携带，供侧栏角标计数。
+   * 未决 UI 卡（待用户拍板的按钮/表单卡）：message 事件追加（ui_render 结果含交互节点时）、带 uiAction 的用户消息移除、message.truncated 按 messageId 清理（id 单调 ULID，字符串比较即创建顺序）。
+   * 只存未决条目，已决即删，meta.json 体量不随之增长。
+   * 会话列表接口原样携带，供侧栏角标计数。
    */
   uiPending?: import("../protocol/ui-cards.js").UiPendingRef[]
 }
@@ -153,19 +147,13 @@ export class SessionStore {
     mkdirSync(this.sessionDir(id), { recursive: true })
     const current = this.meta(id)
     // 链以文件末行原文为准（不是 meta.chainHead——崩溃窗口里事件已写、
-    // meta 未写，末行才是已生效的历史）。一次读取产出 prev 与规范行数
-    // （readCompleteLines 与 repairTornTail 共用同一撕裂判定，读取时丢弃
-    // 的正是追加时会截断的），追加后不再重读文件——新行原文取追加返回值，
-    // 写盘文本与链摘要出自同一次序列化。
+    // meta 未写，末行才是已生效的历史）。
+    // 一次读取产出 prev 与规范行数（readCompleteLines 与 repairTornTail 共用同一撕裂判定，读取时丢弃的正是追加时会截断的），追加后不再重读文件——新行原文取追加返回值，写盘文本与链摘要出自同一次序列化。
     const tail = this.chainTailBeforeAppend(id)
-    // 投影落后检测：meta 能解析但 chainLength 与文件行数不一致 = 上次
-    // "事件先行、投影后写"的两步写死在了中间（崩溃/盘满）。链锚字段随
-    // 每次追加自愈，投影字段不会——不重建的话，缺掉的投影效果（如
-    // compaction 状态、mode/model 覆盖）被这次追加永久固化。检测只在
-    // 落后后的第一次追加生效，代价是一次 O(n) 重建，仅异常路径发生。
-    // 重建按尽力而为降级：行数差异也可能来自文件损坏（而非崩溃窗口），
-    // 此时严格读全文会抛出错误——追加路径对损坏文件维持历史行为（照常追加）
-    // （run 历史读取与 verifyChain 才是损坏的暴露面），退回旧投影继续。
+    // 投影落后检测：meta 能解析但 chainLength 与文件行数不一致 = 上次"事件先行、投影后写"的两步写死在了中间（崩溃/盘满）。
+    // 链锚字段随每次追加自愈，投影字段不会——不重建的话，缺掉的投影效果（如 compaction 状态、mode/model 覆盖）被这次追加永久固化。
+    // 检测只在落后后的第一次追加生效，代价是一次 O(n) 重建，仅异常路径发生。
+    // 重建按尽力而为降级：行数差异也可能来自文件损坏（而非崩溃窗口），此时严格读全文会抛出错误——追加路径对损坏文件维持历史行为（照常追加）（run 历史读取与 verifyChain 才是损坏的暴露面），退回旧投影继续。
     let base: SessionMeta | undefined = current
     if (current !== undefined && current.chainLength !== tail.lineCount) {
       try {
@@ -192,8 +180,7 @@ export class SessionStore {
 
   /**
    * 追加前的链尾事实（一次文件读取产出全部）：prev = 新行该带的 `$prev`
-   * （末行有链 → 末行原文摘要；空文件 → 创世；末行无 `$prev` 的旧会话 →
-   * 创世起新链），lineCount = 丢弃撕裂尾后的规范行数。
+   * （末行有链 → 末行原文摘要；空文件 → 创世；末行无 `$prev` 的旧会话 → 创世起新链），lineCount = 丢弃撕裂尾后的规范行数。
    */
   private chainTailBeforeAppend(id: string): { prev: string; lineCount: number } {
     const lines = readCompleteLines(this.eventsPath(id))
@@ -228,19 +215,16 @@ export class SessionStore {
   }
 
   /**
-   * fork 支持：把一段事件原文一次性写进新会话的 events.jsonl。与 appendEvent
-   * 的区别：不折叠投影、不触发 onAppended——复制段不产生总线帧、不喂搜索
-   * 索引（重复归属防线，见 session/fork.ts）；投影由调用方随后 rebuildMeta
-   * 建立。仅供刚建目录、尚无事件的会话使用。
+   * fork 支持：把一段事件原文一次性写进新会话的 events.jsonl。
+   * 与 appendEvent 的区别：不折叠投影、不触发 onAppended——复制段不产生总线帧、不喂搜索索引（重复归属防线，见 session/fork.ts）；投影由调用方随后 rebuildMeta 建立。
+   * 仅供刚建目录、尚无事件的会话使用。
    */
   writeEventsRaw(id: string, events: SessionEvent[]): void {
     mkdirSync(this.sessionDir(id), { recursive: true })
-    // 只许写入尚无事件的会话（fork 建新流用）：append-only 的历史一旦整文件
-    // 覆盖就无从恢复，误用必须当场炸出来。
+    // 只许写入尚无事件的会话（fork 建新流用）：append-only 的历史一旦整文件覆盖就无从恢复，误用必须当场炸出来。
     const target = this.eventsPath(id)
     if (existsSync(target) && statSync(target).size > 0) throw new Error(`writeEventsRaw: event stream already exists: ${id}`)
-    // 建新流即建新链：创世绑定本会话 id，逐行续接（复制段是重链化的独立
-    // 流，不是源流的延续——源流在源会话里自有链）。
+    // 建新流即建新链：创世绑定本会话 id，逐行续接（复制段是重链化的独立流，不是源流的延续——源流在源会话里自有链）。
     let prev = chainGenesis(id)
     const lines = events.map((e) => {
       const line = JSON.stringify({ ...e, $prev: prev })
@@ -251,8 +235,7 @@ export class SessionStore {
   }
 
   /** Rebuild the meta projection from the full event stream and write it back;
-   *  undefined when the session has no events (does not exist). 链锚字段按
-   *  事件文件原文重算（重建的 meta 与事件流一致，不是投影事件能推出的）。 */
+   *  undefined when the session has no events (does not exist). 链锚字段按事件文件原文重算（重建的 meta 与事件流一致，不是投影事件能推出的）。 */
   rebuildMeta(id: string): SessionMeta | undefined {
     const events = this.readEvents(id)
     if (events.length === 0) return undefined
@@ -307,8 +290,7 @@ export class SessionStore {
     const metas: SessionMeta[] = []
     for (const entry of entries) {
       if (!entry.isDirectory()) continue
-      // 单个会话的 meta 重建失败（meta.json 损坏且事件流也损坏）时跳过该会话，
-      // 不能让它拖垮整个列表（旧行为：损坏的 meta 即被 list 跳过）。
+      // 单个会话的 meta 重建失败（meta.json 损坏且事件流也损坏）时跳过该会话，不能让它拖垮整个列表（旧行为：损坏的 meta 即被 list 跳过）。
       let meta: SessionMeta | undefined
       try {
         meta = this.meta(entry.name)
@@ -491,8 +473,7 @@ export class SessionStore {
     if (patch.title !== undefined && patch.title !== current.title) {
       events.push({ type: "session.renamed", at: now, title: patch.title, source: opts.renameSource ?? "manual" })
     }
-    // model/mode/dispositionOverride：键出现在 patch 即发 session.set 事件，
-    // 值 undefined 映射为 null（= 清除）。投影只由事件推进，重建时不复活已清除的覆盖。
+    // model/mode/dispositionOverride：键出现在 patch 即发 session.set 事件，值 undefined 映射为 null（= 清除）。投影只由事件推进，重建时不复活已清除的覆盖。
     if ("model" in patch || "mode" in patch || "dispositionOverride" in patch) {
       const set: SessionSetEvent = { type: "session.set", at: now }
       if ("model" in patch) set.model = patch.model ?? null
@@ -520,8 +501,7 @@ export class SessionStore {
       delete projection.deletedAt
     }
 
-    // 链锚字段不属于投影事件，本地 projection 上没有——从磁盘取回（appendEvent
-    // 循环里已维护），避免这次整体重写把它们抹掉
+    // 链锚字段不属于投影事件，本地 projection 上没有——从磁盘取回（appendEvent 循环里已维护），避免这次整体重写把它们抹掉
     const disk = this.meta(id)
     if (disk?.chainHead !== undefined) {
       projection.chainHead = disk.chainHead

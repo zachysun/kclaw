@@ -1,6 +1,5 @@
 /**
- * surface-cards 单测：卡片语义正本（四选项、裁决行、自动应答行）逐字钉住，
- * 两表面与 run 渲染都从这里取——任何一处文案改动必须过这里。
+ * surface-cards 单测：卡片语义正本（四选项、裁决行、自动应答行）逐字钉住，两表面与 run 渲染都从这里取——任何一处文案改动必须过这里。
  */
 import { describe, expect, it } from "vitest"
 import { AUTO_CONFIRM_VERDICTS, CONFIRM_OPTIONS, CONFIRM_VERDICT_LABELS } from "../src/surface-cards.js"

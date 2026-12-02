@@ -266,9 +266,7 @@ export class ChatStore {
       case "command-error":
         this.notice(`错误: ${view.message}`, "error")
         return
-      // 队列三帧：维护动态区的灰色常驻条目（spec B3，与 web 端排队可视面
-      // 同一语义）——入队计数、离队（注入/取消）消行；编排器的 notice 仍
-      // 负责一次性提示。
+      // 队列三帧：维护动态区的灰色常驻条目（spec B3，与 web 端排队可视面同一语义）——入队计数、离队（注入/取消）消行；编排器的 notice 仍负责一次性提示。
       case "queued":
         if (!this.state.dynamic.queuedIds.includes(view.messageId)) {
           this.set({ dynamic: { ...this.state.dynamic, queuedIds: [...this.state.dynamic.queuedIds, view.messageId] } })

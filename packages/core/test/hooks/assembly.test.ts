@@ -1,6 +1,5 @@
 /**
- * executeRun 与钩子系统的端到端：内置链照常工作、extraHooks /
- * HookRegistry 的用户条目在同一链上生效、fail-open 失败发 hook.failed 且不伤 run。
+ * executeRun 与钩子系统的端到端：内置链照常工作、extraHooks / HookRegistry 的用户条目在同一链上生效、fail-open 失败发 hook.failed 且不伤 run。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
@@ -255,9 +254,8 @@ describe("executeRun × hook system", () => {
   })
 
   it("收尾压缩慢于钩子budget：压缩钩子不限时，完整执行且 run 正常完成", async () => {
-    // 回归背景（2026-09-09 线上）：迁移把内联压缩放进 5s 钩子时限里比快慢，真实压缩
-    // （两次 LLM 调用）必超时——mid-run 甩出后台重复压缩，post-run（fatal）
-    // 把已完成 run 拖成条目级失败。这里用 50ms 钩子budget + 80ms/次的 LLM 复现。
+    // 回归背景（2026-09-09 线上）：迁移把内联压缩放进 5s 钩子时限里比快慢，真实压缩（两次 LLM 调用）必超时——mid-run 甩出后台重复压缩，post-run（fatal）把已完成 run 拖成条目级失败。
+    // 这里用 50ms 钩子budget + 80ms/次的 LLM 复现。
     const base = loadConfig(resolvePaths(home))
     const cfg = {
       ...base,
@@ -289,9 +287,8 @@ describe("executeRun × hook system", () => {
   })
 
   it("模型条目的 contextWindow 收紧压缩线、maxOutput 随请求下发", async () => {
-    // budget取 min(会话上限, 模型窗口)：窗口 1000 → 黄线 800。回复锚点 900 在
-    // 默认 128k budget下永远不会触发压缩，但被窗口压过线——压缩必须发生，
-    // 且 maxOutput 以 max_tokens 形式出现在发给供应商的请求里。
+    // budget取 min(会话上限, 模型窗口)：窗口 1000 → 黄线 800。
+    // 回复锚点 900 在默认 128k budget下永远不会触发压缩，但被窗口压过线——压缩必须发生，且 maxOutput 以 max_tokens 形式出现在发给供应商的请求里。
     const base = loadConfig(resolvePaths(home))
     const cfg = {
       ...base,
@@ -324,9 +321,7 @@ describe("executeRun × hook system", () => {
   })
 
   it("压缩失败如实转发：compaction-after 收到 failed，run 照常完成", async () => {
-    // 摘要调用抛出错误 → compact 以 failed 结局回答（completed 事件记录 failed，
-    // 错误只在压缩器里打一行日志）；触发钩子把 failed 如实转发给
-    // compaction-after 链；收尾压缩失败不连坐 run。
+    // 摘要调用抛出错误 → compact 以 failed 结局回答（completed 事件记录 failed，错误只在压缩器里打一行日志）；触发钩子把 failed 如实转发给 compaction-after 链；收尾压缩失败不连坐 run。
     const base = loadConfig(resolvePaths(home))
     const cfg = {
       ...base,
@@ -334,8 +329,7 @@ describe("executeRun × hook system", () => {
     }
     const llm: LlmClient = {
       async *stream(req): AsyncIterable<LlmStreamEvent> {
-        // 摘要请求两种形状（R6）：独立 system（"你是对话摘要"开头）或主前缀
-        // 复用（system 同主 run，尾条是摘要指令 user 消息）。
+        // 摘要请求两种形状（R6）：独立 system（"你是对话摘要"开头）或主前缀复用（system 同主 run，尾条是摘要指令 user 消息）。
         const isSummary = (typeof req.system === "string" && req.system.startsWith("你是对话摘要"))
           || String((req.messages.at(-1) as { content?: unknown })?.content ?? "").startsWith("（系统任务）")
         if (isSummary) {
@@ -380,9 +374,8 @@ describe("executeRun × 压缩阈值线", () => {
   }
 
   /**
-   * 主请求按脚本走（tool_use ×mainTurns → end_turn）；摘要请求吐固定摘要并
-   * 记录。`holdTurn` 在第 N 轮主请求的流末尾（message_done 之前）挂起——
-   * 测试借这个停顿在"下一个迭代边界到来之前"完成外部编排（放行摘要 gate）。
+   * 主请求按脚本走（tool_use ×mainTurns → end_turn）；摘要请求吐固定摘要并记录。
+   * `holdTurn` 在第 N 轮主请求的流末尾（message_done 之前）挂起——测试借这个停顿在"下一个迭代边界到来之前"完成外部编排（放行摘要 gate）。
    */
   function waterlineLlm(opts: {
     mainTurns: number
@@ -402,8 +395,7 @@ describe("executeRun × 压缩阈值线", () => {
     const anchorFor = (call: number): number => opts.anchors?.[call - 1] ?? anchor
     const llm: LlmClient = {
       async *stream(req): AsyncIterable<LlmStreamEvent> {
-        // 摘要请求两种形状（R6）：独立 system（"你是对话摘要"开头）或主前缀
-        // 复用（system 同主 run，尾条是摘要指令 user 消息）。
+        // 摘要请求两种形状（R6）：独立 system（"你是对话摘要"开头）或主前缀复用（system 同主 run，尾条是摘要指令 user 消息）。
         const isSummary = (typeof req.system === "string" && req.system.startsWith("你是对话摘要"))
           || String((req.messages.at(-1) as { content?: unknown })?.content ?? "").startsWith("（系统任务）")
         if (isSummary) {
@@ -435,8 +427,7 @@ describe("executeRun × 压缩阈值线", () => {
   }
 
   it("预压线触发后台压缩：同一 run 的后续迭代边界应用挂起成果", async () => {
-    // 锚点 780 / budget 1000 → 占用 0.78 ∈ [0.75 预压, 0.90 红线)：边界 1 kick
-    // 后台；测试放行摘要后，边界 2 应用挂起视图——第三次请求应垫总摘要。
+    // 锚点 780 / budget 1000 → 占用 0.78 ∈ [0.75 预压, 0.90 红线)：边界 1 kick 后台；测试放行摘要后，边界 2 应用挂起视图——第三次请求应垫总摘要。
     const base = loadConfig(resolvePaths(home))
     const cfg = { ...base, sessions: { ...base.sessions, contextTokens: 1000 } }
     const summaryGate = Promise.withResolvers<void>()
@@ -448,8 +439,7 @@ describe("executeRun × 压缩阈值线", () => {
     seedTurns(sessions, sessionId, 3)
 
     const run = executeRun(engine, handoff(sessionId, "x".repeat(500)))
-    // 边界 1 已 kick 后台（摘要卡在 gate）：放行它，等后台完成写元数据，
-    // 再放行被扣住的第 2 轮流——边界 2 应用挂起成果
+    // 边界 1 已 kick 后台（摘要卡在 gate）：放行它，等后台完成写元数据，再放行被扣住的第 2 轮流——边界 2 应用挂起成果
     await vi.waitFor(() => expect(summaryRequests.length).toBe(1))
     summaryGate.resolve()
     await vi.waitFor(() => expect(bus.events.some((e) => e.type === "compaction.completed")).toBe(true))
@@ -512,10 +502,8 @@ describe("executeRun × 压缩阈值线", () => {
   })
 
   it("红线撞进行中后台：等它落定（不并发第二个压缩），落定后应用挂起成果", async () => {
-    // 锚点 780 → 950：边界 1 占用 0.78 落预压区间 kick 后台（摘要卡 gate）；
-    // 边界 2 占用 0.95 过红线 → mid-run-panic 等进行中后台，绝不并发第二个
-    // 压缩。放行后后台落定：挂起视图的重估否掉同步硬压（活跃段锚点偏大、
-    // 且切不出边界——spec 故事 19"放弃硬压"），保底应用挂起成果
+    // 锚点 780 → 950：边界 1 占用 0.78 落预压区间 kick 后台（摘要卡 gate）；边界 2 占用 0.95 过红线 → mid-run-panic 等进行中后台，绝不并发第二个压缩。
+    // 放行后后台落定：挂起视图的重估否掉同步硬压（活跃段锚点偏大、且切不出边界——spec 故事 19"放弃硬压"），保底应用挂起成果
     const base = loadConfig(resolvePaths(home))
     const cfg = { ...base, sessions: { ...base.sessions, contextTokens: 1000 } }
     const summaryGate = Promise.withResolvers<void>()
@@ -577,9 +565,8 @@ describe("executeRun × 压缩阈值线", () => {
   })
 
   it("急救撞进行中后台：掐掉进行中（不写取消标记）并立即同步急救", async () => {
-    // 边界 1 kick 后台（摘要卡 gate）；第 2 次主请求零输出抛超限 → 急救先
-    // abortInFlight 清场再等其退出。旧实现的 cancel() 在这里自堵（取消标记
-    // 压制紧随的急救 auto()），run 会以溢出错误收场、零压缩记录
+    // 边界 1 kick 后台（摘要卡 gate）；第 2 次主请求零输出抛超限 → 急救先 abortInFlight 清场再等其退出。
+    // 旧实现的 cancel() 在这里自堵（取消标记压制紧随的急救 auto()），run 会以溢出错误收场、零压缩记录
     const base = loadConfig(resolvePaths(home))
     const cfg = { ...base, sessions: { ...base.sessions, contextTokens: 1000 } }
     const summaryGate = Promise.withResolvers<void>()
@@ -611,8 +598,7 @@ describe("executeRun × 压缩阈值线", () => {
   })
 
   it("挂起的 /compact 在收尾链执行：自动收尾压缩之前执行", async () => {
-    // budget 400 → 手动边界切得出（尾部 126 < 目标 132）；锚点 780 过黄线但
-    // flush 先执行、压完占用落回，post-run 判断自然不重复压
+    // budget 400 → 手动边界切得出（尾部 126 < 目标 132）；锚点 780 过黄线但 flush 先执行、压完占用落回，post-run 判断自然不重复压
     const base = loadConfig(resolvePaths(home))
     const cfg = { ...base, sessions: { ...base.sessions, contextTokens: 400 } }
     const { llm, mainRequests, summaryRequests } = waterlineLlm({ mainTurns: 0 })

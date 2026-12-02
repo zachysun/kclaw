@@ -77,18 +77,14 @@ export function ChangesPanel({ api, sessionId, refreshTick, messageTick, focus }
   }, [sessionId])
   // run 收尾帧无条件重拉（胶囊计数在关闭时也要新）。
   useEffect(() => { reload() }, [reload, refreshTick])
-  // 抽屉开着时每个消息帧都重拉（正在看的清单即时长出来）；关闭时不跟随
-  // message 帧——那是流式期间每步一次 events.jsonl 全量扫描，中间态拉取没有意义。
+  // 抽屉开着时每个消息帧都重拉（正在看的清单即时长出来）；关闭时不跟随 message 帧——那是流式期间每步一次 events.jsonl 全量扫描，中间态拉取没有意义。
   useEffect(() => {
     if (!open) return
     reload()
   }, [open, messageTick, reload])
 
-  // 工具卡的跳转信号：展开抽屉并定位到该文件的当前全文（focus 每次点击
-  // 都是新对象，重复点击同一路径也会重新触发定位）。selected 存调用参数
-  // 原样路径（相对/绝对都有可能）；选中项在渲染期按两种口径解析（清单键
-  // 是 resolve 后的绝对路径，relativePath 是工作区相对口径），file 端点本
-  // 身就接受两种口径（resolve 后与白名单全等），所以原样值直接可用。
+  // 工具卡的跳转信号：展开抽屉并定位到该文件的当前全文（focus 每次点击都是新对象，重复点击同一路径也会重新触发定位）。
+  // selected 存调用参数原样路径（相对/绝对都有可能）；选中项在渲染期按两种口径解析（清单键是 resolve 后的绝对路径，relativePath 是工作区相对口径），file 端点本身就接受两种口径（resolve 后与白名单全等），所以原样值直接可用。
   useEffect(() => {
     if (focus === null) return
     setOpen(true)

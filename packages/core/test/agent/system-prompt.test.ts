@@ -1,7 +1,6 @@
 /**
- * assembleSystemPrompt 直调测试：双段冻结、基线沿用、改写后 stable 基线
- * 偏离现算而 live 基线照常逐字比对（frozenAt 不虚刷）。端到端行为
- * （executeRun 经同一函数）另有 hooks/assembly.test.ts 覆盖。
+ * assembleSystemPrompt 直调测试：双段冻结、基线沿用、改写后 stable 基线偏离现算而 live 基线照常逐字比对（frozenAt 不虚刷）。
+ * 端到端行为（executeRun 经同一函数）另有 hooks/assembly.test.ts 覆盖。
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import { mkdirSync, rmSync } from "node:fs"

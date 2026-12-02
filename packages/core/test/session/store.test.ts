@@ -161,8 +161,7 @@ describe("SessionStore", () => {
     const store = new SessionStore(dir)
     const meta = store.create("压缩会话")
     const state = { segments: [{ upto: "m3", summary: "摘要" }], top: "总摘要", upto: "m3" }
-    // updateMeta 不直接写 compaction：run.ts 对同一压缩会同时调用
-    // updateMeta({compaction}) 与 appendCompaction，若都写会重复计段。
+    // updateMeta 不直接写 compaction：run.ts 对同一压缩会同时调用 updateMeta({compaction}) 与 appendCompaction，若都写会重复计段。
     store.updateMeta(meta.id, { compaction: state })
     expect(store.meta(meta.id)!.compaction).toBeUndefined()
     // compaction 事件是 meta.compaction 的唯一来源
@@ -350,8 +349,7 @@ describe("SessionStore event sourcing", () => {
       available: false,
       unavailableReason: "bwrap not found on PATH",
     })
-    // 审计事件不进投影：含 updatedAt 在内的所有投影字段逐字段一致
-    // （链锚字段 chainHead/chainLength 随每次追加推进，属存储层元数据、不属业务投影，剔除后比较）
+    // 审计事件不进投影：含 updatedAt 在内的所有投影字段逐字段一致（链锚字段 chainHead/chainLength 随每次追加推进，属存储层元数据、不属业务投影，剔除后比较）
     const stripChain = (m: Record<string, unknown>) => { const { chainHead: _h, chainLength: _l, ...rest } = m; return rest }
     const after = JSON.parse(readFileSync(join(dir, meta.id, "meta.json"), "utf8"))
     expect(stripChain(after)).toEqual(stripChain(before))
@@ -392,8 +390,7 @@ describe("SessionStore event sourcing", () => {
       tool: { callId: "call_1", name: "bash", argsJson: '{"command":"ls"}' },
     })
 
-    // 审计事件不进投影：含 updatedAt 在内的所有投影字段逐字段一致
-    // （链锚字段 chainHead/chainLength 随每次追加推进，属存储层元数据、不属业务投影，剔除后比较）
+    // 审计事件不进投影：含 updatedAt 在内的所有投影字段逐字段一致（链锚字段 chainHead/chainLength 随每次追加推进，属存储层元数据、不属业务投影，剔除后比较）
     const stripChain = (m: Record<string, unknown>) => { const { chainHead: _h, chainLength: _l, ...rest } = m; return rest }
     const after = JSON.parse(readFileSync(join(dir, meta.id, "meta.json"), "utf8"))
     expect(stripChain(after)).toEqual(stripChain(before))
@@ -545,8 +542,7 @@ describe("SessionStore append hook", () => {
   })
 
   it("写入失败不触发 onAppended（异常照常抛出——通知只属于写成功的追加）", () => {
-    // 把会话的 events.jsonl 换成目录：追加写入必然失败（EISDIR），
-    // 回调必须未被调用（"先写入后广播"的不变式由这条用例守住）。
+    // 把会话的 events.jsonl 换成目录：追加写入必然失败（EISDIR），回调必须未被调用（"先写入后广播"的不变式由这条用例守住）。
     const seen: Array<{ id: string; type: string }> = []
     const s = new SessionStore(dir, (id, ev) => seen.push({ id, type: ev.type }))
     const m = s.create()
@@ -577,8 +573,7 @@ describe("SessionStore readEventsFrom (tail read)", () => {
 
   it("只解析尾部：跳过的行损坏不抛出错误，尾部的损坏语义与 readJsonl 一致（丢撕裂数据）", () => {
     const { s, id } = seeded()
-    // 模拟真实损坏场景比较绕，这里直接验证"跳过区不 parse"：把首行改成非法 JSON，
-    // readEvents 会抛（corrupt），readEventsFrom(1, …) 不受影响。
+    // 模拟真实损坏场景比较绕，这里直接验证"跳过区不 parse"：把首行改成非法 JSON，readEvents 会抛（corrupt），readEventsFrom(1, …) 不受影响。
     const file = join(dir, id, "events.jsonl")
     const lines = readFileSync(file, "utf8").split("\n")
     lines[0] = "{corrupt"
@@ -681,8 +676,7 @@ describe("SessionStore 截断（编辑重试/重新生成的读侧过滤）", ()
     const id = "lagfix"
     s.create("demo")
     s.appendEvent(id, { type: "message", id: "m0", role: "user", blocks: [], createdAt: new Date().toISOString() })
-    // 崩溃窗口模拟：快照拍在 compaction 之前，appendEvent 之后把快照写回
-    // （= 事件已写、meta 未写，进程死在两步之间）。
+    // 崩溃窗口模拟：快照拍在 compaction 之前，appendEvent 之后把快照写回（= 事件已写、meta 未写，进程死在两步之间）。
     const snapshot = readFileSync(join(dir, id, "meta.json"), "utf8")
     s.appendEvent(id, {
       type: "compaction", at: new Date().toISOString(), trigger: "manual", from: null,

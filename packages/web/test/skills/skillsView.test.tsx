@@ -1,10 +1,8 @@
 /**
  * SkillsView — 技能页测试。照 memoryView.test.tsx 的 fake-api 模式：
- * vi.fn 的 ApiClient，get 按路径返回裸数据。两个子页签：默认「已装技能」，
- * 「从其他 agent 复用」页签承载发现列表（搜索/分组）、已建链接表格与批量
- * 复用，「暂存」页签承载技能进化的治理面（角标、按状态显隐的操作按钮、
- * 修订对照、warning toast）。scope 默认全局；扫描与链接数据加载失败静默
- * 降级，只有主清单失败走 notice。
+ * vi.fn 的 ApiClient，get 按路径返回裸数据。
+ * 两个子页签：默认「已装技能」，「从其他 agent 复用」页签承载发现列表（搜索/分组）、已建链接表格与批量复用，「暂存」页签承载技能进化的治理面（角标、按状态显隐的操作按钮、修订对照、warning toast）。
+ * scope 默认全局；扫描与链接数据加载失败静默降级，只有主清单失败走 notice。
  */
 import { describe, it, expect, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
@@ -86,8 +84,7 @@ function fakeApi(over: Record<string, unknown> = {}): ApiClient & Record<"get" |
 async function flush(): Promise<void> {
   await act(async () => {
     // setImmediate 与 React act 收尾用的 enqueueTask 同源（node timers）：
-    // 等 flush 内的 promise 落定要走同一条宏任务通道，否则下一个 act 进场
-    // 会撞上前一个 act 未排空的队列（overlapping act，后续 render 被丢弃）。
+    // 等 flush 内的 promise 落定要走同一条宏任务通道，否则下一个 act 进场会撞上前一个 act 未排空的队列（overlapping act，后续 render 被丢弃）。
     await new Promise((resolve) => setImmediate(resolve))
   })
 }

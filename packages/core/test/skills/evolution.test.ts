@@ -1,9 +1,7 @@
 /**
- * Skill evolution tests（主切入点）：提炼 pipeline（粗查 / 增量范围 / 提炼 LLM /
- * 提案落文件 / 标记推进）+ 调度记录 + skill_create 提案面 + 治理审计事件。
+ * Skill evolution tests（主切入点）：提炼 pipeline（粗查 / 增量范围 / 提炼 LLM / 提案落文件 / 标记推进）+ 调度记录 + skill_create 提案面 + 治理审计事件。
  *
- * 脚本化假 LLM 驱动（test/memory/helpers.ts 的 scriptedLlm 先例）+ 临时目录 +
- * 真 SessionStore / 真 ProposalStore / 真 WriteLedger。断言只看外部行为：
+ * 脚本化假 LLM 驱动（test/memory/helpers.ts 的 scriptedLlm 先例）+ 临时目录 + 真 SessionStore / 真 ProposalStore / 真 WriteLedger。断言只看外部行为：
  * 提案文件字段、事件流里的 skill 审计事件、扫描可见性、调用计数。
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
@@ -23,8 +21,7 @@ import { createSkillLink } from "../../src/skills/links.js"
 let root: string
 let sessions: SessionStore
 let skillsDir: string
-// 项目工作目录必须是真实可创建的路径（提案 apply 会写入 <workdir>/.kclaw/skills），
-// 放在临时 root 下；每个用例的 beforeEach 重新赋值。
+// 项目工作目录必须是真实可创建的路径（提案 apply 会写入 <workdir>/.kclaw/skills），放在临时 root 下；每个用例的 beforeEach 重新赋值。
 let WORKDIR: string
 
 beforeEach(() => {
@@ -369,8 +366,7 @@ describe("governance and usage telemetry", () => {
   it("refuses illegal transitions and known conflicts without changing state", async () => {
     const meta = sessions.create("s", undefined, WORKDIR)
     installSkill(skillsDir, "deploy-runbook", "部署规程 V1")
-    // 提炼给出 kind=new 的已存在技能名 → apply 冲突，保持 proposed，原文件未被碰
-    //（skill_create 侧自动推导 revise，造不出这种提案——冲突只能来自提炼输出）
+    // 提炼给出 kind=new 的已存在技能名 → apply 冲突，保持 proposed，原文件未被碰（skill_create 侧自动推导 revise，造不出这种提案——冲突只能来自提炼输出）
     const dupBatch = JSON.stringify({ proposals: [{ kind: "new", name: "deploy-runbook", scope: "global", title: "t", rationale: "r", content: "新正文" }] })
     sessions.appendMessage(meta.id, toolCall(meta.id, "skill_read", { name: "deploy-runbook" }))
     const { client } = fakeLlm([dupBatch])
@@ -440,8 +436,7 @@ describe("governance and usage telemetry", () => {
     const r = evo.propose(meta.id, { name: "counter-kit", content: "---\ndescription: d\n---\n正文" })
     expect(r.ok).toBe(true)
     const id = r.ok ? r.proposal.id : ""
-    // apply 之前被读：不计。（消息 createdAt 与 appliedAt 都是毫秒精度，
-    // 阶段间小睡保证时间戳严格有序，否则同毫秒的 apply 前读取会被误计。）
+    // apply 之前被读：不计。（消息 createdAt 与 appliedAt 都是毫秒精度，阶段间小睡保证时间戳严格有序，否则同毫秒的 apply 前读取会被误计。）
     sessions.appendMessage(meta.id, toolCall(meta.id, "skill_read", { name: "counter-kit" }))
     expect(evo.proposalUsage(id)).toBe(0)
     await new Promise((r2) => setTimeout(r2, 10))

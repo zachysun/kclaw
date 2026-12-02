@@ -84,8 +84,7 @@ export interface SubmitResult {
   /** 实际生效处置：steer 无活动 run 时降级为 wait。 */
   disposition: "steer" | "wait" | "interrupt"
   /**
-   * wait/interrupt：本条 run 的 outcome；steer：随当前 run settle
-   * （参考值，ws 层 fire-and-forget）。
+   * wait/interrupt：本条 run 的 outcome；steer：随当前 run settle（参考值，ws 层 fire-and-forget）。
    */
   outcome: Promise<RunOutcome>
 }
@@ -108,11 +107,8 @@ export class WakeBudgetExhaustedError extends Error {
 
 /**
  * One in-memory queue node: the persisted entry plus its settle plumbing.
- * `entry` is what lands in queue.jsonl ；outcome 在本条 run 结束时
- * 以其 RunOutcome settle（wait/interrupt 为本条 run，steer 不建 node）。
- * `model` 是仅存于内存的入队时 per-run 覆盖（QueueEntry 不含 model，出队时
- * 在此还原——现状行为：cron 的配置模型与调用方强制模型不因排队而丢失；
- * steer 降级路径无此附加：steer 不建队列节点，没有可还原的模型覆盖）。
+ * `entry` is what lands in queue.jsonl ；outcome 在本条 run 结束时以其 RunOutcome settle（wait/interrupt 为本条 run，steer 不建 node）。
+ * `model` 是仅存于内存的入队时 per-run 覆盖（QueueEntry 不含 model，出队时在此还原——现状行为：cron 的配置模型与调用方强制模型不因排队而丢失；steer 降级路径无此附加：steer 不建队列节点，没有可还原的模型覆盖）。
  */
 interface QueueNode {
   entry: QueueEntry
@@ -130,9 +126,7 @@ function makeNode(entry: QueueEntry): QueueNode {
   let resolve!: QueueNode["resolve"]
   let reject!: QueueNode["reject"]
   const outcome = new Promise<RunOutcome>((res, rej) => { resolve = res; reject = rej })
-  // 哑 handler：标记"拒绝已处理"，防止无人观察的 node（ws fire-and-forget 的
-  // steer 降级条目）在 run 抛出错误时演成 unhandled rejection；真实调用方
-  // （wait 条目的 enqueue 调用方）仍通过自己的 .catch/await 收到原拒绝。
+  // 哑 handler：标记"拒绝已处理"，防止无人观察的 node（ws fire-and-forget 的 steer 降级条目）在 run 抛出错误时演成 unhandled rejection；真实调用方（wait 条目的 enqueue 调用方）仍通过自己的 .catch/await 收到原拒绝。
   outcome.catch(() => undefined)
   return { entry, resolve, reject, outcome }
 }
@@ -143,8 +137,8 @@ export class RunManager {
 
   /**
    * 防自循环唤醒上限（#44）：每会话连续 agent 触发的自动唤醒次数上限。
-   * 计数在提交被接受时 +1，只有真实的用户输入真正到达模型时清零
-   * （用户 run 开始 / steer 注入排空）。定时任务同属机器来源，不清零。
+   * 计数在提交被接受时 +1，只有真实的用户输入真正到达模型时清零（用户 run 开始 / steer 注入排空）。
+   * 定时任务同属机器来源，不清零。
    * 仅内存：daemon 重启自然清零。
    */
   static readonly WAKE_BUDGET = 3
@@ -165,8 +159,7 @@ export class RunManager {
   /** 每会话已消耗的机器唤醒数（#wakeBudgets 的值域 0..WAKE_BUDGET）。 */
   readonly #wakeBudgets = new Map<string, number>()
   /**
-   * 压缩引擎（core Compactor，card ① 迁入）：两段摘要调用、事件对、审计写盘
-   * 与每会话取消状态都在那里；本类只转发 cancelCompaction 并在 run 钩子里调用。
+   * 压缩引擎（core Compactor，card ① 迁入）：两段摘要调用、事件对、审计写盘与每会话取消状态都在那里；本类只转发 cancelCompaction 并在 run 钩子里调用。
    */
   readonly #compactor: Compactor
   /** Confirmation gateway shared by every run; injected or internally constructed. */
@@ -210,10 +203,8 @@ export class RunManager {
   }
 
   /**
-   * 完整空闲判定（fork 的服务端门槛，与 retry 的内部校验同口径）：无活动
-   * run、无驱动器、无队列、无 steer 残余、无进行中压缩。busy() 只覆盖前三
-   * 项（team 投递门够用）；fork 复制历史段落，属于"历史不容竞态"的操作，
-   * 用全量版。
+   * 完整空闲判定（fork 的服务端门槛，与 retry 的内部校验同口径）：无活动 run、无驱动器、无队列、无 steer 残余、无进行中压缩。
+   * busy() 只覆盖前三项（team 投递门够用）；fork 复制历史段落，属于"历史不容竞态"的操作，用全量版。
    */
   isIdle(sessionId: string): boolean {
     return !this.#active.has(sessionId) && !this.#drivers.has(sessionId)
@@ -223,9 +214,8 @@ export class RunManager {
   }
 
   /**
-   * 同步决策一条消息的去向：空闲直发；steer 且有活动 run →
-   * 入缓冲区；其余（wait/interrupt，以及无活动 run 的 steer 降级 wait）入队，
-   * interrupt 伴随对活动 run 的 abort。立即返回消息身份与实际生效处置。
+   * 同步决策一条消息的去向：空闲直发；steer 且有活动 run → 入缓冲区；其余（wait/interrupt，以及无活动 run 的 steer 降级 wait）入队，interrupt 伴随对活动 run 的 abort。
+   * 立即返回消息身份与实际生效处置。
    */
   submit(sessionId: string, input: EnqueueInput): SubmitResult {
     const { config, sessions, bus } = this.#deps
@@ -238,9 +228,8 @@ export class RunManager {
     if (input.trigger === "user" && meta.parentSessionId !== undefined) {
       throw new Error("subagent会话不接收用户消息（只读；过程与结果见审计页）")
     }
-    // 防自循环上限（#44）：agent 触发 = 机器自动唤醒。检查先于队列上限
-    // （原型定序：上限耗尽的拒绝语义优先）；子会话不参与——它的 agent 提交
-    // 是派发器独占驱动的子 run，上限语义属于主会话。
+    // 防自循环上限（#44）：agent 触发 = 机器自动唤醒。
+    // 检查先于队列上限（原型定序：上限耗尽的拒绝语义优先）；子会话不参与——它的 agent 提交是派发器独占驱动的子 run，上限语义属于主会话。
     if (input.trigger === "agent" && meta.parentSessionId === undefined) {
       if ((this.#wakeBudgets.get(sessionId) ?? 0) >= RunManager.WAKE_BUDGET) {
         throw new WakeBudgetExhaustedError(
@@ -248,10 +237,7 @@ export class RunManager {
         )
       }
     }
-    // 处置解析链（正本在 core protocol/wire.ts）：显式 > 会话覆盖 > 配置
-    // 默认；cron/agent/goal 触发固定 wait（无人值守的排队行为必须可预测；
-    // agent 子 run 由派发器独占驱动；goal 自续轮由调用方排队驱动，用户中
-    // 途输入 steer 注入当前 run 的语义不变）。
+    // 处置解析链（正本在 core protocol/wire.ts）：显式 > 会话覆盖 > 配置默认；cron/agent/goal 触发固定 wait（无人值守的排队行为必须可预测；agent 子 run 由派发器独占驱动；goal 自续轮由调用方排队驱动，用户中途输入 steer 注入当前 run 的语义不变）。
     const disposition = input.trigger === "cron" || input.trigger === "process" || input.trigger === "agent" || input.trigger === "goal"
       ? "wait"
       : resolveSendDisposition({
@@ -264,10 +250,8 @@ export class RunManager {
     if (queue.length + steer.length >= RunManager.QUEUE_LIMIT) {
       throw new Error(`队列已满（${RunManager.QUEUE_LIMIT} 条）`)
     }
-    // 走到这里 = 提交被接受：计数发生在接受时（排队也算——拒绝发生在门口，
-    // 计数发生在进门，与回退保底的判定点一致）。已接受未执行的积压条目不追溯：
-    // 后续清零只解锁新的接受，最坏见「积压数 + WAKE_BUDGET」次机器 run，
-    // 总量受队列上限约束。
+    // 走到这里 = 提交被接受：计数发生在接受时（排队也算——拒绝发生在门口，计数发生在进门，与回退保底的判定点一致）。
+    // 已接受未执行的积压条目不追溯：后续清零只解锁新的接受，最坏见「积压数 + WAKE_BUDGET」次机器 run，总量受队列上限约束。
     if (input.trigger === "agent" && meta.parentSessionId === undefined) {
       this.#wakeBudgets.set(sessionId, (this.#wakeBudgets.get(sessionId) ?? 0) + 1)
     }
@@ -323,28 +307,25 @@ export class RunManager {
   }
 
   /**
-   * Queue one run on the session. 兼容包装 = submit().outcome：
-   * Promise 仍是 ws 层 fire-and-forget 的返回值，但不再是排队载体——
-   * wait/interrupt 随本条 run settle；steer 随当前 run settle（参考值）。
+   * Queue one run on the session. 兼容包装 = submit().outcome：Promise 仍是 ws 层 fire-and-forget 的返回值，但不再是排队载体——wait/interrupt 随本条 run settle；steer 随当前 run settle（参考值）。
    */
   enqueue(sessionId: string, input: EnqueueInput): Promise<RunOutcome> {
     return this.submit(sessionId, input).outcome
   }
 
   /**
-   * 内存队列镜像：可执行条目 + steer 缓冲，数组顺序即执行
-   * 顺序。与 queue.jsonl 同构，供队列查询/恢复使用。
+   * 内存队列镜像：可执行条目 + steer 缓冲，数组顺序即执行顺序。
+   * 与 queue.jsonl 同构，供队列查询/恢复使用。
    */
   queue(sessionId: string): QueueEntry[] {
     return this.#queueEntries(sessionId)
   }
 
   /**
-   * 仅中止会话的活动 run：它停在下一个检查点并
-   * 以 stopReason "aborted" 结束。排队消息不受影响——排队取消一律走
-   * queue.cancel。无活动 run 时返回 false。带 messageId 时只有活动 run
-   * 执行的正是这条消息才中止（否则同样返回 false）：发送方的取消可能晚于
-   * 自己 run 的结束，此时活动的已经是排在后面的别人的 run。
+   * 仅中止会话的活动 run：它停在下一个检查点并以 stopReason "aborted" 结束。
+   * 排队消息不受影响——排队取消一律走 queue.cancel。
+   * 无活动 run 时返回 false。
+   * 带 messageId 时只有活动 run 执行的正是这条消息才中止（否则同样返回 false）：发送方的取消可能晚于自己 run 的结束，此时活动的已经是排在后面的别人的 run。
    */
   cancel(sessionId: string, messageId?: string): boolean {
     const controller = this.#active.get(sessionId)
@@ -355,10 +336,8 @@ export class RunManager {
   }
 
   /**
-   * 取消自动压缩（ws 层调用）：转发给 core 的
-   * Compactor——abort 进行中的压缩 controller，同时写取消标记压制本次 run 内
-   * 后续的中途/收尾压缩；标记在下一次 run 组装（core executeRun）开头清除。返回：调用时刻
-   * 是否存在进行中的压缩（false = 没什么可掐，但标记仍写入）。
+   * 取消自动压缩（ws 层调用）：转发给 core 的 Compactor——abort 进行中的压缩 controller，同时写取消标记压制本次 run 内后续的中途/收尾压缩；标记在下一次 run 组装（core executeRun）开头清除。
+   * 返回：调用时刻是否存在进行中的压缩（false = 没什么可掐，但标记仍写入）。
    */
   cancelCompaction(sessionId: string): boolean {
     return this.#compactor.cancel(sessionId)
@@ -366,9 +345,7 @@ export class RunManager {
 
   /**
    * 排队取消：wait 随时、steer 注入前；已注入的不删（机器不删历史）。
-   * 带 id：单条取消（先查可执行队列，再查 steer 缓冲；都不在且近期已注入 →
-   * injected，进了 JSONL 机器不删）；不带 id：清空全部 wait + 未注入 steer，
-   * 广播 message.queue_cancelled {all:true}。
+   * 带 id：单条取消（先查可执行队列，再查 steer 缓冲；都不在且近期已注入 → injected，进了 JSONL 机器不删）；不带 id：清空全部 wait + 未注入 steer，广播 message.queue_cancelled {all:true}。
    */
   queueCancel(sessionId: string, messageId?: string): { ok: true; cancelled: string[] } | { ok: false; reason: "not_found" | "injected" } {
     const cancelIds: string[] = []
@@ -426,12 +403,10 @@ export class RunManager {
   }
 
   /**
-   * 有界等待会话的活动 run 落定。cancel 只是协作式信号：run 从收到
-   * abort 到持久化完部分内容、写 run.ended 还要经过若干异步步骤；删除/
-   * 清库路由必须等这一步走完再动会话目录——否则收尾追加会在目录删除后
-   * 经 appendEvent 的 mkdirSync 复活它（purge 特有的无来源残留会话）。
-   * 返回 true = 已落定（或本就没有活动 run）；false = 超时，调用方自行
-   * 决定是否继续。落定的执行正常不会 reject，防御性按已落定处理。
+   * 有界等待会话的活动 run 落定。
+   * cancel 只是协作式信号：run 从收到 abort 到持久化完部分内容、写 run.ended 还要经过若干异步步骤；删除/清库路由必须等这一步走完再动会话目录——否则收尾追加会在目录删除后经 appendEvent 的 mkdirSync 复活它（purge 特有的无来源残留会话）。
+   * 返回 true = 已落定（或本就没有活动 run）；false = 超时，调用方自行决定是否继续。
+   * 落定的执行正常不会 reject，防御性按已落定处理。
    */
   async awaitSettle(sessionId: string, timeoutMs: number): Promise<boolean> {
     const active = this.#activeOutcomes.get(sessionId)
@@ -541,9 +516,7 @@ export class RunManager {
     // injected-llmFactory test setups without the wiring.
     const resolveLlm = this.#deps.resolveExtractLlm
       ?? ((): { llm: LlmClient; model: string } => ({ llm: this.#deps.llmForRun?.(() => {}, entryKey) ?? this.#deps.llm, model }))
-    // 空闲手动压缩没有 run 组装上下文（contextOverhead 只在 run 内存在），
-    // 固定开销退而取持久化的系统提示词基线估算——工具 schema 不在其中，
-    // tokensAfter 因此略偏小；会话尚无任何 run 时无基线，X/Y 一并缺开销。
+    // 空闲手动压缩没有 run 组装上下文（contextOverhead 只在 run 内存在），固定开销退而取持久化的系统提示词基线估算——工具 schema 不在其中，tokensAfter 因此略偏小；会话尚无任何 run 时无基线，X/Y 一并缺开销。
     const baseline = meta.systemBaseline
     const overheadTokens = baseline === undefined ? undefined
       : estimateTokens(baseline.stable.text + (baseline.live?.text ?? ""))
@@ -584,18 +557,12 @@ export class RunManager {
   }
 
   /**
-   * 每会话驱动循环：run settle → 残余 steer 降级并入队尾 →
-   * 队列非空？出队执行 → 循环。已在转则幂等返回。
+   * 每会话驱动循环：run settle → 残余 steer 降级并入队尾 → 队列非空？出队执行 → 循环。
+   * 已在转则幂等返回。
    *
-   * 出队阶段的意外失败（#demoteSteer / 出队后的 #persistQueue 的 meta 写盘炸掉，如
-   * 会话被删、盘满）不允许重演两种死法：会话永久停转（僵尸驱动器让后续
-   * submit 全部幂等返回、队列无人调用），或循环 promise 裸拒绝（unhandled
-   * rejection）。处理：手头已出队的 node 以该错误落定（等待方看见失败而非
-   * 永久悬挂）并**塞回队首**——persist 抛出错误意味着 queue.jsonl 也没写成，塞回后
-   * 内存与盘上重新一致，条目留在队列等待下一次出队重试，而不是被此后任何一次
-   * 成功的持久化按内存视图无声抹掉；#drivers 同步删除——下一次 submit 重新启动
-   * （自愈）；错误日志一次。两条失败路径（出队持久化、条目执行）都补发条目级
-   * 可见性事件（#emitEntryFailed）：已 ack 的消息不允许无声消失。
+   * 出队阶段的意外失败（#demoteSteer / 出队后的 #persistQueue 的 meta 写盘炸掉，如会话被删、盘满）不允许重演两种死法：会话永久停转（僵尸驱动器让后续 submit 全部幂等返回、队列无人调用），或循环 promise 裸拒绝（unhandled rejection）。
+   * 处理：手头已出队的 node 以该错误落定（等待方看见失败而非永久悬挂）并**塞回队首**——persist 抛出错误意味着 queue.jsonl 也没写成，塞回后内存与盘上重新一致，条目留在队列等待下一次出队重试，而不是被此后任何一次成功的持久化按内存视图无声抹掉；#drivers 同步删除——下一次 submit 重新启动（自愈）；错误日志一次。
+   * 两条失败路径（出队持久化、条目执行）都补发条目级可见性事件（#emitEntryFailed）：已 ack 的消息不允许无声消失。
    */
   #drive(sessionId: string): void {
     if (this.#drivers.has(sessionId)) return
@@ -666,12 +633,8 @@ export class RunManager {
   }
 
   /**
-   * 条目级失败可见性：出队持久化 / 条目执行的失败发生时循环的 run.failed
-   * 接不住（run 还没起，或同步抛在组装段）——已 ack `queued:true` 的消息
-   * 不允许无声消失。以 run.failed 形状补一条 code "queue_entry_failed" 的
-   * 事件（message 含 messageId 与原因），订阅客户端据此可见；总线发送
-   * 本身不再包一层 try/catch（与 submit/queueCancel 的直接 emit 一致，逐 socket 投递
-   * 已由 EventBus 自守）。
+   * 条目级失败可见性：出队持久化 / 条目执行的失败发生时循环的 run.failed 接不住（run 还没起，或同步抛在组装段）——已 ack `queued:true` 的消息不允许无声消失。
+   * 以 run.failed 形状补一条 code "queue_entry_failed" 的事件（message 含 messageId 与原因），订阅客户端据此可见；总线发送本身不再包一层 try/catch（与 submit/queueCancel 的直接 emit 一致，逐 socket 投递已由 EventBus 自守）。
    */
   #emitEntryFailed(sessionId: string, node: QueueNode, why: string, err: unknown): void {
     this.#deps.bus.emit(makeEvent("run.failed", {
@@ -711,11 +674,8 @@ export class RunManager {
     this.#active.set(sessionId, controller)
     const entry = node.entry
     this.#activeMessageIds.set(sessionId, entry.messageId)
-    // 用户 run 真正开始运行 = 真实用户输入到达模型：防自循环计数在此清零
-    // （#44 原型定案——清零不能发生在提交时，排在其后的机器条目会借它
-    // 提前解锁，两次用户发言之间的唤醒上限就失守了）。goal 自续轮同样
-    // 清零：目标循环本身有九条独立停止条件（goal-loop.ts），不需要也不
-    // 应该再受 #44 上限的约束——否则长目标里 subagent 投递会先被卡死。
+    // 用户 run 真正开始运行 = 真实用户输入到达模型：防自循环计数在此清零（#44 原型定案——清零不能发生在提交时，排在其后的机器条目会借它提前解锁，两次用户发言之间的唤醒上限就失守了）。
+    // goal 自续轮同样清零：目标循环本身有九条独立停止条件（goal-loop.ts），不需要也不应该再受 #44 上限的约束——否则长目标里 subagent 投递会先被卡死。
     if (entry.trigger === "user" || entry.trigger === "goal") this.#wakeBudgets.delete(sessionId)
     const input: EnqueueInput = {
       userText: entry.text,
@@ -747,16 +707,11 @@ export class RunManager {
   }
 
   /**
-   * Steering drain：活动 run 在迭代边界取走 steer 缓冲区里的
-   * 全部消息注入对话。同步取走（先到先得，与 queueCancel 在同一线程内天然
-   * 互斥）；返回按发送顺序构建的 user Message（id=entry.messageId；
-   * blocks = text + attachments + note(cron provenance)）。
+   * Steering drain：活动 run 在迭代边界取走 steer 缓冲区里的全部消息注入对话。
+   * 同步取走（先到先得，与 queueCancel 在同一线程内天然互斥）；返回按发送顺序构建的 user Message（id=entry.messageId；blocks = text + attachments + note(cron provenance)）。
    *
    * 先构建后变更（不变量：登记 injected = 确已进 JSONL，机器不删）：
-   * mountAttachments 可失败（附件越界、steer 等待期间文件被删），故全部 Message
-   * 先在局部构建，全部成功后才清空缓冲、移除 queue.jsonl 并登记 #injectedIds——
-   * 任一构建失败即整体不动：条目留在缓冲区（可取消、可重试注入），异常抛给
-   * loop 走 run.failed "steering_failed"，同批其余消息不被连带丢掉。
+   * mountAttachments 可失败（附件越界、steer 等待期间文件被删），故全部 Message 先在局部构建，全部成功后才清空缓冲、移除 queue.jsonl 并登记 #injectedIds——任一构建失败即整体不动：条目留在缓冲区（可取消、可重试注入），异常抛给 loop 走 run.failed "steering_failed"，同批其余消息不被连带丢掉。
    */
   #drainSteer(sessionId: string): Message[] {
     const buf = this.#steerBuf.get(sessionId)

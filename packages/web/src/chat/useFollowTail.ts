@@ -1,11 +1,8 @@
 /**
- * 聊天日志的跟随滚动（follow-tail）：贴底时新内容自动跟随，向上滚动即暂
- * 停（审计页 follow-tail 的非虚拟化简化版）；挂载与切换会话强制回到最新
- * 消息——打开有历史的会话落在最新一条，而不是从最早的开始翻。
+ * 聊天日志的跟随滚动（follow-tail）：贴底时新内容自动跟随，向上滚动即暂停（审计页 follow-tail 的非虚拟化简化版）；挂载与切换会话强制回到最新消息——打开有历史的会话落在最新一条，而不是从最早的开始翻。
  *
- * scroll 处理器只翻转一个布尔（React 对相同值 bail out，不产生高频重渲
- * 染），不逐帧把布局读写道 state（动效与性能契约）。内容增长的跟随写在
- * useLayoutEffect：渲染后、绘制前同步定位，不闪跳。
+ * scroll 处理器只翻转一个布尔（React 对相同值 bail out，不产生高频重渲染），不逐帧把布局读写道 state（动效与性能契约）。
+ * 内容增长的跟随写在 useLayoutEffect：渲染后、绘制前同步定位，不闪跳。
  */
 import { useCallback, useLayoutEffect, useRef, useState } from "react"
 

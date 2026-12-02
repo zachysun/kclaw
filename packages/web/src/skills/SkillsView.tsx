@@ -1,24 +1,17 @@
 /**
  * SkillsView — 技能页：三个子页签。
  *
- * 「已装技能」：左栏技能清单（名字 / 作用域 / 可见性标记 / 截断两行的描
- * 述），右栏点开后的 SKILL.md 正文。user-invocable:false 的技能服务端已
- * 当作不存在（列表与指名都不出现）。
+ * 「已装技能」：左栏技能清单（名字 / 作用域 / 可见性标记 / 截断两行的描述），右栏点开后的 SKILL.md 正文。
+ * user-invocable:false 的技能服务端已当作不存在（列表与指名都不出现）。
  *
- * 「从其他 agent 复用」：复用管理页——顶部已建链接的紧凑表格（来源、四
- * 档可见档位单选、删除；链接目标不再是扫描正在提供的版本时标"过时"），
- * 下方扫描发现列表：搜索框 + 按来源分组折叠（用户级 agent 目录展开、插
- * 件技能折叠），每条可预览正文、单个复用或批量复用。复用的元数据（目标/
- * 来源/档位）在服务端 .links.json，外部 SKILL.md 一字不动；复用链接的管
- * 理记录不受用户可见性过滤影响（否则"仅模型"档改不回）。
+ * 「从其他 agent 复用」：复用管理页——顶部已建链接的紧凑表格（来源、四档可见档位单选、删除；链接目标不再是扫描正在提供的版本时标"过时"），下方扫描发现列表：搜索框 + 按来源分组折叠（用户级 agent 目录展开、插件技能折叠），每条可预览正文、单个复用或批量复用。
+ * 复用的元数据（目标/来源/档位）在服务端 .links.json，外部 SKILL.md 一字不动；复用链接的管理记录不受用户可见性过滤影响（否则"仅模型"档改不回）。
  *
- * 「提案」（技能进化，提案制）：后台提炼/skill_create 产出的待确认技能变
- * 更全部落在这里，未经确认绝不进入技能目录。列表按状态展示，操作随状态
- * 显隐：待确认可采纳/驳回，已采纳可回退（并显示采纳后的调用次数），已驳
- * 回/已回退可删除。提案自带 workdir/scope，与顶部作用域下拉无关。
+ * 「提案」（技能进化，提案制）：后台提炼/skill_create 产出的待确认技能变更全部落在这里，未经确认绝不进入技能目录。
+ * 列表按状态展示，操作随状态显隐：待确认可采纳/驳回，已采纳可回退（并显示采纳后的调用次数），已驳回/已回退可删除。
+ * 提案自带 workdir/scope，与顶部作用域下拉无关。
  *
- * 顶部作用域下拉（默认全局，候选来自会话列表的工作目录）对前两个页签共同
- * 生效，与 run 时注入同源同规则。
+ * 顶部作用域下拉（默认全局，候选来自会话列表的工作目录）对前两个页签共同生效，与 run 时注入同源同规则。
  */
 import { useCallback, useEffect, useMemo, useState } from "react"
 import type React from "react"
@@ -77,8 +70,7 @@ const AGENT_LABEL: Record<string, string> = { claude: "Claude Code", codex: "Cod
 const TIER_LABEL: Record<LinkRecord["tier"], string> = { all: "完全可见", user: "仅用户", model: "仅模型", off: "暂不启用" }
 const TIERS: LinkRecord["tier"][] = ["all", "user", "model", "off"]
 
-/** 提案行（GET /skills/proposals）：形状即 protocol 正本 SkillProposalRow
- * （完整提案字段 + applied 时的用量口径），本地不再手抄镜像。 */
+/** 提案行（GET /skills/proposals）：形状即 protocol 正本 SkillProposalRow（完整提案字段 + applied 时的用量口径），本地不再手抄镜像。 */
 
 const PROPOSAL_STATUS_LABEL: Record<SkillProposalRow["status"], string> = { proposed: "待审阅", applied: "已采纳", rejected: "已驳回", reverted: "已回退" }
 const PROPOSAL_KIND_LABEL: Record<SkillProposalRow["kind"], string> = { new: "新增", revise: "修订" }
@@ -90,8 +82,7 @@ export function SkillsView({ api, notice }: {
   api: ApiClient
   notice: NoticeFn
 }) {
-  // notice 由 App 的 useToasts 提供，引用跨渲染稳定（空依赖 useCallback），
-  // 直接进回调依赖即可，无需 ref 中转。
+  // notice 由 App 的 useToasts 提供，引用跨渲染稳定（空依赖 useCallback），直接进回调依赖即可，无需 ref 中转。
 
   // scope 为空串表示全局；项目下拉的候选从会话列表的 workdir 去重而来。
   const [scope, setScope] = useState("")
@@ -139,16 +130,14 @@ export function SkillsView({ api, notice }: {
     // 复用管理页的三份数据失败都走行内降级，不打扰主清单的 notice。
     api.get<DiscoveryPayload>(`/skills/discovery${scopeQuery}`).then(setDiscovery).catch(() => setDiscovery(null))
     api.get<LinksPayload>(`/skills/links${scopeQuery}`).then(setLinks).catch(() => setLinks(null))
-    // 提案面不放在这里：它有自己的 effect 与写后刷新（reloadProposals），避免
-    // proposalQuery 变化连带主清单三份数据重拉、挂载时提案重复请求。
+    // 提案面不放在这里：它有自己的 effect 与写后刷新（reloadProposals），避免 proposalQuery 变化连带主清单三份数据重拉、挂载时提案重复请求。
   }, [api, scopeQuery, notice])
   useEffect(() => { reload() }, [reload])
 
   const refreshAfterWrite = useCallback((message: string) => {
     notice(message)
     reload()
-    // 本页写操作改变了已装技能集合：广播给跨 tab 保活的 ChatPanel，
-    // 让斜杠菜单的动态技能命令即时重拉（无广播就要等会话切换）。
+    // 本页写操作改变了已装技能集合：广播给跨 tab 保活的 ChatPanel，让斜杠菜单的动态技能命令即时重拉（无广播就要等会话切换）。
     emitSkillsChanged()
   }, [reload, notice])
 
@@ -303,8 +292,7 @@ export function SkillsView({ api, notice }: {
       notice(`暂存条目 ${p.name} ${verb}`)
       reload()
       reloadProposals()
-      // apply 装技能、revert 卸技能：已装集合变了要广播；reject 只改提案
-      // 状态、不碰技能目录，无需广播。
+      // apply 装技能、revert 卸技能：已装集合变了要广播；reject 只改提案状态、不碰技能目录，无需广播。
       if (op !== "reject") emitSkillsChanged()
     } catch (e) {
       notice(`操作失败: ${String(e)}`, "error")
@@ -600,8 +588,7 @@ export function SkillsView({ api, notice }: {
               {discovery !== null && discovery.sources.length > 0 && (
                 <div className="skills-sources" data-testid="discovery-sources">
                   {discovery.sources.map((s) => {
-                    // 内置目录不存在=没装那个 agent（中性"未使用"）；自定义
-                    // 目录不存在=登记过的目录消失了（警告"已失效"）。
+                    // 内置目录不存在=没装那个 agent（中性"未使用"）；自定义目录不存在=登记过的目录消失了（警告"已失效"）。
                     const note = !s.stale ? "" : s.agent === "custom" ? "（已失效）" : "（未使用）"
                     return (
                       <span key={s.dir} className={s.stale ? "skill-source stale" : "skill-source"} title={s.stale ? `${s.dir}（目录不存在）` : s.dir}>
@@ -680,10 +667,8 @@ export function SkillsView({ api, notice }: {
 }
 
 /**
- * 一个可折叠分组（区块内的 agent 组或插件组）：标题带计数与来源 agent
- * （组内条目来源的并集），插件组另配"全部复用 / 全部删除"组级批量按钮；
- * 展开后是技能行（名字 / 状态或来源 / 两行截断的描述 / 复用开关）。open
- * 是初始展开状态——搜索过滤时由父级强制展开，用户随后仍可手动收起。
+ * 一个可折叠分组（区块内的 agent 组或插件组）：标题带计数与来源 agent（组内条目来源的并集），插件组另配"全部复用 / 全部删除"组级批量按钮；展开后是技能行（名字 / 状态或来源 / 两行截断的描述 / 复用开关）。
+ * open 是初始展开状态——搜索过滤时由父级强制展开，用户随后仍可手动收起。
  */
 function DiscoveryGroup({ label, items, open, byName, busy, linkNames, onPreview, onReuse, onUnlink, onReuseAll, onUnlinkAll }: {
   label: string

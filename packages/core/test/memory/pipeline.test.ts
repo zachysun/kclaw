@@ -261,8 +261,7 @@ describe("runTrigger", () => {
   })
 
   it("new-thread 身份以 file 为准：thread 字段不一致时 topic 跟随 file（读取线 404 回归 2026-09-02）", async () => {
-    // 真实案例：模型交回 file:"user-abcd-profile" + thread:"user-name-abcd"，写入后
-    // 文件名与内部 topic 分裂——MEMORY.md 行按 topic 显示，点击按文件名找，404。
+    // 真实案例：模型交回 file:"user-abcd-profile" + thread:"user-name-abcd"，写入后文件名与内部 topic 分裂——MEMORY.md 行按 topic 显示，点击按文件名找，404。
     const meta = sessions.create("s", undefined, WORKDIR)
     seedMessages(meta.id, ["记住，我叫abcd"])
     const pipe = new MemoryPipeline(join(root, "memory"), sessions, {
@@ -316,9 +315,7 @@ describe("runTrigger", () => {
       now: () => new Date("2026-08-28T00:00:00Z"), // 写入发生在 8-28
     })
     await pipe.runTrigger(WORKDIR, "interval")
-    // 第二次触发（同一天，无新消息不写）→ 用直接调 API 的方式验证时间自动：
-    // 见实现 #maybeAutoInactivate —— 单测直接对写好的线文件断言由 consolidate 触发链完成，
-    // 这里通过第二次 runTrigger 传新 now 验证顺带检查
+    // 第二次触发（同一天，无新消息不写）→ 用直接调 API 的方式验证时间自动：见实现 #maybeAutoInactivate —— 单测直接对写好的线文件断言由 consolidate 触发链完成，这里通过第二次 runTrigger 传新 now 验证顺带检查
     const pipe2 = new MemoryPipeline(join(root, "memory"), sessions, {
       resolveLlm: () => ({ llm: scriptedLlm([JSON.stringify({ actions: [] })]), model: "m" }),
       now: () => now,
@@ -350,8 +347,7 @@ describe("runTrigger", () => {
   })
 
   it("empty-batch sweep consolidates the inactivated thread into global cognitions", async () => {
-    // 静止项目：空批次也会把到期线转 inactive 后同样触发沉淀——否则该线的认知
-    // 永远不会被总结（线不复活、转 inactive 只扫 active，之后再无新情节触发沉淀）。
+    // 静止项目：空批次也会把到期线转 inactive 后同样触发沉淀——否则该线的认知永远不会被总结（线不复活、转 inactive 只扫 active，之后再无新情节触发沉淀）。
     const projectDir = join(root, "memory", "projects", projectIdFor(WORKDIR))
     mkdirSync(projectDir, { recursive: true })
     writeFileSync(join(projectDir, "old.md"), [
@@ -525,9 +521,7 @@ describe("consolidate", () => {
   })
 
   it("drops cognition actions whose target is not persona/wiki/rule — no stray files in global", async () => {
-    // 回归（2026-09-01）：prompt 的 "wiki:<name>" 记法诱导模型把名字嵌进 target
-    //（如 "wiki:用户偏好"），旧校验只查"是字符串"，#applyCognitionAction 会把它
-    // 当目录类别写出永远不被索引/读取的垃圾文件。
+    // 回归（2026-09-01）：prompt 的 "wiki:<name>" 记法诱导模型把名字嵌进 target（如 "wiki:用户偏好"），旧校验只查"是字符串"，#applyCognitionAction 会把它当目录类别写出永远不被索引/读取的垃圾文件。
     const meta = sessions.create("s", undefined, WORKDIR)
     seedMessages(meta.id, ["内容"])
     const logs: string[] = []
@@ -574,8 +568,8 @@ describe("consolidate", () => {
 
 describe("提取/沉淀的接口约定（prompt 与校验一致，回归 2026-09-01）", () => {
   it("EXTRACT_SYSTEM_PROMPT pins the field names: op discriminator, mandatory file, full JSON example", () => {
-    // 提示词必须与 #extract 校验（file 非空 + op 三值）说同一套字段名——
-    // 真实模型按 prompt 写 JSON，字段名只在这里教。示例必须同时含 op 与 file。
+    // 提示词必须与 #extract 校验（file 非空 + op 三值）说同一套字段名——真实模型按 prompt 写 JSON，字段名只在这里教。
+    // 示例必须同时含 op 与 file。
     expect(EXTRACT_SYSTEM_PROMPT).toContain('"op"')
     expect(EXTRACT_SYSTEM_PROMPT).toContain('"file"')
     expect(EXTRACT_SYSTEM_PROMPT).toMatch(/\{"op":"new-thread","file":"[^"]+"/)
@@ -590,8 +584,8 @@ describe("提取/沉淀的接口约定（prompt 与校验一致，回归 2026-09
   })
 
   it("real-model-shaped extract actions (type discriminator, no file) are dropped; no thread file written", async () => {
-    // 锁既有语义：deepseek 真实返回 {"type":"new-thread",...}（无 file）——校验丢弃，
-    // 且不因丢弃而阻塞 watermark 推进（丢弃 ≠ 失败）。见 docs/core/memory.md 提取节。
+    // 锁既有语义：deepseek 真实返回 {"type":"new-thread",...}（无 file）——校验丢弃，且不因丢弃而阻塞 watermark 推进（丢弃 ≠ 失败）。
+    // 见 docs/core/memory.md 提取节。
     const meta = sessions.create("s", undefined, WORKDIR)
     seedMessages(meta.id, ["记住，我是小白，请说人话"])
     const pipe = new MemoryPipeline(join(root, "memory"), sessions, {

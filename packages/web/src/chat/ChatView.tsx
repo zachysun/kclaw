@@ -118,16 +118,14 @@ export interface ChatViewProps {
   onRetry?: (fromMessageId: string, text: string) => void
   /**
    * Session fork（从任意消息处分叉新会话）：消息气泡的 Fork 按钮上抛。
-   * 只在非只读会话传入（subagent 会话不给入口）；空闲与否由本组件控制按钮
-   * 置灰，POST 与跳转反馈归所有方（ChatPanel/App）。
+   * 只在非只读会话传入（subagent 会话不给入口）；空闲与否由本组件控制按钮置灰，POST 与跳转反馈归所有方（ChatPanel/App）。
    */
   onFork?: (messageId: string) => void
   /** fork 请求进行中：禁用全部气泡的 fork 按钮（防重复提交）。 */
   forkPending?: boolean
   /**
-   * 压缩审计记录（GET /sessions/:id/compactions 的 UI 镜像，ChatPanel
-   * 在会话选中时并行拉取）。null/undefined（未加载或拉取失败）→ 不渲染
-   * 审计折叠条。
+   * 压缩审计记录（GET /sessions/:id/compactions 的 UI 镜像，ChatPanel 在会话选中时并行拉取）。
+   * null/undefined（未加载或拉取失败）→ 不渲染审计折叠条。
    */
   compactions?: CompactionRecordView[] | null
   /** 已装用户可见技能的动态命令（/技能名）：合并进建议菜单与 /help 面板（内置优先）。 */
@@ -158,8 +156,8 @@ export interface ChatViewProps {
     onStopMember: (sessionId: string) => void
   }
   /**
-   * /goal 目标循环面板（issue #47）：视图存在即渲染浮动卡（与团队卡同
-   * 挂载位）。动作全部经回调上抛（ChatPanel 发 REST 后刷新视图）。
+   * /goal 目标循环面板（issue #47）：视图存在即渲染浮动卡（与团队卡同挂载位）。
+   * 动作全部经回调上抛（ChatPanel 发 REST 后刷新视图）。
    */
   goal?: {
     view: GoalView
@@ -170,15 +168,15 @@ export interface ChatViewProps {
     onEdit: (text: string, acceptance: string[]) => void
   }
   /**
-   * 会话用量状态条（SessionUsageStrip）：渲染在输入框下方、chat-host 最底
-   * 部的一行灰色小字。取数与刷新节奏归所有方（ChatPanel），本组件只负责
-   * 摆放。默认不渲染。
+   * 会话用量状态条（SessionUsageStrip）：渲染在输入框下方、chat-host 最底部的一行灰色小字。
+   * 取数与刷新节奏归所有方（ChatPanel），本组件只负责摆放。
+   * 默认不渲染。
    */
   usage?: ReactNode
   /**
-   * 改动抽屉（ChangesPanel）：悬浮胶囊+滑出面板，与团队/目标卡同挂载位
-   * （chat-float-panels）。取数与刷新节奏归所有方（ChatPanel），本组件只
-   * 负责摆放。默认不渲染。
+   * 改动抽屉（ChangesPanel）：悬浮胶囊+滑出面板，与团队/目标卡同挂载位（chat-float-panels）。
+   * 取数与刷新节奏归所有方（ChatPanel），本组件只负责摆放。
+   * 默认不渲染。
    */
   changesSlot?: ReactNode
 }
@@ -195,13 +193,11 @@ export function ChatView({ sessionId, view, onSend, onUiAction, uiPicks, pending
   // 工具卡跨消息配对索引（call 在 assistant 消息、result 在 tool 消息）。
   const toolPairing = buildToolPairing(view.messages)
 
-  // 稳定回调的查找源：view.messages 每次渲染都是新数组，闭包持它会让所有
-  // 气泡的 memo 失效；ref 同步最新列表，回调本身零依赖、跨渲染稳定。
+  // 稳定回调的查找源：view.messages 每次渲染都是新数组，闭包持它会让所有气泡的 memo 失效；ref 同步最新列表，回调本身零依赖、跨渲染稳定。
   const messagesRef = useRef(view.messages)
   messagesRef.current = view.messages
 
-  // 排队列表数据（Master 2026-08-30 改版）：view.queue 本身就是
-  // FIFO 行序（先排队的在下标 0），直接渲染即"先排队在上面"。
+  // 排队列表数据（Master 2026-08-30 改版）：view.queue 本身就是 FIFO 行序（先排队的在下标 0），直接渲染即"先排队在上面"。
   // 独立于一次性 notice——它是状态，不随输入清除。
   const queuedRows = view.queue
 
@@ -213,9 +209,7 @@ export function ChatView({ sessionId, view, onSend, onUiAction, uiPicks, pending
   // — stop first, then redo. Child sessions are read-only: never offered.
   const idle = view.runState === "idle" && view.queue.length === 0 && view.compacting !== true
   const canRetry = !readOnly && idle && onRetry !== undefined
-  // fork：任意消息可点，但只在空闲时可用（复制历史不容竞态）；请求进行中
-  // 全体禁点（forkPending，防连点出多个会话）；非空闲置灰并带提示，不隐藏
-  // （运行结束后可 fork）。
+  // fork：任意消息可点，但只在空闲时可用（复制历史不容竞态）；请求进行中全体禁点（forkPending，防连点出多个会话）；非空闲置灰并带提示，不隐藏（运行结束后可 fork）。
   const canFork = idle && !forkPending
   const lastUserIdx = findLastIdx(view.messages, (m) => m.role === "user")
   const lastAssistantIdx = findLastIdx(view.messages, (m) => m.role === "assistant")
@@ -349,9 +343,7 @@ export function ChatView({ sessionId, view, onSend, onUiAction, uiPicks, pending
                 <MessageBubble
                   message={message}
                   onOpenAudit={onOpenAudit}
-                  // 只读子会话的卡面退化为纯展示：与 PendingBar、composer
-                  // 同一规则——只读语义覆盖每一个交互面（daemon 对子会话的
-                  // 用户消息一律拒绝，可点必失败）。
+                  // 只读子会话的卡面退化为纯展示：与 PendingBar、composer 同一规则——只读语义覆盖每一个交互面（daemon 对子会话的用户消息一律拒绝，可点必失败）。
                   onUiAction={readOnly ? undefined : onUiAction}
                   uiPicks={uiPicks}
                   toolPairing={toolPairing}
@@ -471,8 +463,7 @@ export function ChatView({ sessionId, view, onSend, onUiAction, uiPicks, pending
       {notice !== undefined && notice !== null && notice !== "" && (
         <div className="chat-notice" data-testid="chat-notice" role="status">
           {noticeAction !== undefined && noticeAction !== null ? (
-            // 可点击通知（写入通知）：点击执行跳转并关掉通知条；其余通知为
-            // 纯文本 + 关闭按钮（错误类通知不自动消失，用户看完了手动关）。
+            // 可点击通知（写入通知）：点击执行跳转并关掉通知条；其余通知为纯文本 + 关闭按钮（错误类通知不自动消失，用户看完了手动关）。
             <button type="button" data-testid="chat-notice-action" className="chat-notice-link" onClick={() => { noticeAction(); onDismissNotice?.() }}>
               {notice}
             </button>

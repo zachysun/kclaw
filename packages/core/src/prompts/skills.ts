@@ -3,10 +3,9 @@
  */
 
 /**
- * 提炼器固定文案。字段名与 parseProposalItems 的校验逐字一致——模型只从
- * 这里认识 JSON 结构（照 memory EXTRACT_SYSTEM_PROMPT 的先例）。revise 必填
- * changes（改了哪里、为什么）；content 必须是含 frontmatter 的完整 SKILL.md；
- * 无值得提的就输出 {"proposals":[]} 安静结束。
+ * 提炼器固定文案。
+ * 字段名与 parseProposalItems 的校验逐字一致——模型只从这里认识 JSON 结构（照 memory EXTRACT_SYSTEM_PROMPT 的先例）。
+ * revise 必填 changes（改了哪里、为什么）；content 必须是含 frontmatter 的完整 SKILL.md；无值得提的就输出 {"proposals":[]} 安静结束。
  */
 export const SKILL_EXTRACT_SYSTEM_PROMPT = [
   "你是技能库的提炼器。输入是一段会话消息（每行一条）与当前已装技能的清单。",

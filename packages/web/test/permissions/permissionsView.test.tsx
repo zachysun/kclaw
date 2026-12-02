@@ -1,7 +1,6 @@
 /**
- * PermissionsView — 权限规则管理页测试。照 skillsView.test.tsx 的 fake-api
- * 模式：vi.fn 的 ApiClient，get 按路径返回快照；两档清单 + ignored 标注 +
- * 单条删除 + 失败提示。
+ * PermissionsView — 权限规则管理页测试。
+ * 照 skillsView.test.tsx 的 fake-api 模式：vi.fn 的 ApiClient，get 按路径返回快照；两档清单 + ignored 标注 + 单条删除 + 失败提示。
  */
 import { describe, it, expect, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"

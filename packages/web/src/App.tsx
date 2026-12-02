@@ -156,8 +156,7 @@ function MainShell({
   // form instead of surfacing a dead "refresh" notice.
   const { api, createWs, wsUrl } = useDaemonClients(token, onAuthExpired)
   const [status, setStatus] = useState<DaemonStatus>("connecting")
-  // ChatPanel 的 ws 连接状态（subscribe ack 判定）：顶栏状态点跟随它——
-  // /status ping 只在挂载时打一次，之后 daemon 死活只有聊天连接知道。
+  // ChatPanel 的 ws 连接状态（subscribe ack 判定）：顶栏状态点跟随它——/status ping 只在挂载时打一次，之后 daemon 死活只有聊天连接知道。
   // null = 本页还没挂载聊天（未选会话），状态点回退到 ping 结果。
   const [chatConn, setChatConn] = useState<"connecting" | "open" | "closed" | null>(null)
   const [tab, setTab] = useState<Tab>("chat")
@@ -167,8 +166,7 @@ function MainShell({
   const [sessionsError, setSessionsError] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [messagesCache, setMessagesCache] = useState<Record<string, Message[]>>({})
-  // 全局 toast 容器：侧栏操作结果与管理页回执统一显示在这里（内容区右上角浮层，
-  // 自动消失、点击即消），不再堆在侧栏底部。
+  // 全局 toast 容器：侧栏操作结果与管理页回执统一显示在这里（内容区右上角浮层，自动消失、点击即消），不再堆在侧栏底部。
   const { toasts, notify, dismiss } = useToasts()
   // memory.written 通知条点击后的跳转目标：切到记忆页并自动打开对应文件。
   const [memoryTarget, setMemoryTarget] = useState<MemoryWrittenInfo | null>(null)
@@ -184,9 +182,8 @@ function MainShell({
   // The memory page does the same (hidden, not offscreen — no virtualization).
   const [auditVisited, markAuditVisited] = useVisitedTab()
   const [memoryVisited, markMemoryVisited] = useVisitedTab()
-  // 进场动效两件套：tab 高亮滑块（.tab-glider 按活动按钮实际位置落位）与
-  // 主内容区的 120ms 淡入（.view-enter，tab 变化时重放）。keep-alive 视图
-  // 不重挂载，所以进场靠这里显式重启，而不是依赖 remount。
+  // 进场动效两件套：tab 高亮滑块（.tab-glider 按活动按钮实际位置落位）与主内容区的 120ms 淡入（.view-enter，tab 变化时重放）。
+  // keep-alive 视图不重挂载，所以进场靠这里显式重启，而不是依赖 remount。
   const tabsRef = useRef<HTMLElement | null>(null)
   const gliderRef = useRef<HTMLSpanElement | null>(null)
   const mainRef = useRef<HTMLElement | null>(null)
@@ -259,8 +256,7 @@ function MainShell({
       setSessionsError(false)
       return metas
     } catch {
-      // 只有列表从未加载成功（重试前）才进错误态；已有列表时静默——轮询的
-      // 偶发失败不该把可用侧栏打成错误页，旧列表继续可用。
+      // 只有列表从未加载成功（重试前）才进错误态；已有列表时静默——轮询的偶发失败不该把可用侧栏打成错误页，旧列表继续可用。
       if (!haveSessionsRef.current) setSessionsError(true)
       return null
     }
@@ -294,10 +290,8 @@ function MainShell({
     }
   }, [fetchSessions])
 
-  // 侧栏保活刷新：页面可见时每 10s 重拉 /sessions——CLI、IM channel、其他
-  // 浏览器产生的会话变化不发本页事件，轮询是它们进侧栏的途径。不可见时跳过
-  // （回来那一刻的 visibilitychange 立即补一次）；页内视图改了会话集合
-  // （TrashView 恢复等）发 SESSIONS_CHANGED 即时刷新，不等下一拍。
+  // 侧栏保活刷新：页面可见时每 10s 重拉 /sessions——CLI、IM channel、其他浏览器产生的会话变化不发本页事件，轮询是它们进侧栏的途径。
+  // 不可见时跳过（回来那一刻的 visibilitychange 立即补一次）；页内视图改了会话集合（TrashView 恢复等）发 SESSIONS_CHANGED 即时刷新，不等下一拍。
   useEffect(() => {
     const refresh = (): void => {
       if (document.visibilityState === "visible") void fetchSessions()
@@ -420,9 +414,8 @@ function MainShell({
     [createAndSelectSession],
   )
 
-  // daily 卡片展开选项：为该项目新建会话、选中并切到 chat，开场文案预填在
-  // 输入框里（不自动发送，用户可改可发）。种子经 ChatPanel 透传给 Composer，
-  // ChatPanel 未挂载（未选会话）时种子先挂在状态里，挂载后消费一次即清。
+  // daily 卡片展开选项：为该项目新建会话、选中并切到 chat，开场文案预填在输入框里（不自动发送，用户可改可发）。
+  // 种子经 ChatPanel 透传给 Composer，ChatPanel 未挂载（未选会话）时种子先挂在状态里，挂载后消费一次即清。
   const handleDailyContinue = useCallback(
     async (workdir: string, opener: string): Promise<void> => {
       try {
@@ -438,9 +431,7 @@ function MainShell({
     [api, notify, switchTab],
   )
 
-  // Session fork 完成（ChatPanel POST 成功后上抛）：新会话进侧栏并选中，
-  // 全局 toast 带"返回原会话"动作——fork 的动机就是去新线做点什么，跳过去
-  // 省一次点击，回来靠这个动作。
+  // Session fork 完成（ChatPanel POST 成功后上抛）：新会话进侧栏并选中，全局 toast 带"返回原会话"动作——fork 的动机就是去新线做点什么，跳过去省一次点击，回来靠这个动作。
   const handleForked = useCallback(
     (meta: SessionMeta) => {
       setSessions((prev) => [meta, ...(prev ?? [])])
@@ -521,14 +512,10 @@ function MainShell({
 
   const chatActive = selectedId !== null && readyMessages !== null
 
-  // 空态的主动作落点：未选会话时主区直接给"新建会话"入口，复用侧栏同一条
-  // 选目录建会话的流程（DirectoryPicker 状态经 useDirectoryPicker 共享逻辑）。
+  // 空态的主动作落点：未选会话时主区直接给"新建会话"入口，复用侧栏同一条选目录建会话的流程（DirectoryPicker 状态经 useDirectoryPicker 共享逻辑）。
   const emptyPicker = useDirectoryPicker(browseDirs)
 
-  // 状态点跟随聊天连接：聊天挂载时（chatActive）以 ws 状态为准（open=已连、
-  // connecting=建连中、closed=断了）；聊天未挂载（未选会话、或所选会话被删
-  // 等导致面板卸载）回退到挂载时的 /status ping 结果——chatConn 停留的旧值
-  // 不能泄漏到无聊天状态。
+  // 状态点跟随聊天连接：聊天挂载时（chatActive）以 ws 状态为准（open=已连、connecting=建连中、closed=断了）；聊天未挂载（未选会话、或所选会话被删等导致面板卸载）回退到挂载时的 /status ping 结果——chatConn 停留的旧值不能泄漏到无聊天状态。
   const dotStatus: DaemonStatus =
     chatActive && chatConn !== null
       ? chatConn === "open"

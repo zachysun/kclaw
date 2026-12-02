@@ -8,8 +8,7 @@ import { fmtTokens } from "../audit/model.js"
 import type { RenderedMessage } from "./model.js"
 
 /**
- * 压缩审计记录的 web 侧轻量镜像（GET /sessions/:id/compactions 的 UI
- * 子集，刻意不引 @kclaw/core——web 包自包含，见 model.ts 的协议镜像决策）。
+ * 压缩审计记录的 web 侧轻量镜像（GET /sessions/:id/compactions 的 UI 子集，刻意不引 @kclaw/core——web 包自包含，见 model.ts 的协议镜像决策）。
  */
 export interface CompactionRecordView {
   /** 本次压缩覆盖到的最后一条消息 id（折叠条插在它后面）。 */

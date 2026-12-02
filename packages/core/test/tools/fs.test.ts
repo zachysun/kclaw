@@ -101,8 +101,7 @@ describe("fs tools", () => {
     expect(readFileSync(join(ws, "dollar.txt"), "utf8")).toBe("pre ` $' $$ $& post")
   })
   it("fs_edit refuses binary content and leaves the file byte-identical", async () => {
-    // 0x00 与无效 UTF-8（解码成 U+FFFD）都是二进制标记：把 mojibake 解码串
-    // 写回会毁掉原始字节，所以必须拒绝而不是编辑。
+    // 0x00 与无效 UTF-8（解码成 U+FFFD）都是二进制标记：把 mojibake 解码串写回会毁掉原始字节，所以必须拒绝而不是编辑。
     const bytes = Buffer.from([0x68, 0x00, 0x69, 0xff, 0x21]) // h \0 i <invalid> !
     writeFileSync(join(ws, "blob.bin"), bytes)
     const t = createFsTools({ workspace: ws })

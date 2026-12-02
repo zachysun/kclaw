@@ -1,20 +1,12 @@
 /**
- * 技能调度器（提案制技能进化的唯一处理方）：扫到到期的空闲检查，触发
- * core 提炼 pipeline（triggerFollow）。定时器骨架在 host-kit，与记忆调度器的
- * 跟随分支共用判定 followGateDue；两处有意差异（原型结论 #1）：
- * - 成功才清检查：记忆侧"先清后触发"靠 interval 定时保底扫补失败重试；技能
- *   侧没有保底扫，若先清，一次失败就丢掉该批增量。改为 triggerFollow 成功
- *   resolve 才 clearFollowCheck；失败保留检查，下个 sweep 重试同一范围。
- * - 同检查去重：先清语义下重复触发不存在；现在检查活到成功为止，连续两个
- *   sweep 会看到同一条检查——进行中的（项目, 会话）组合跳过，settle 后由
- *   重试计数管住无限失败。
- * - 重试上限：内存计数（daemon 重启归零，与唤醒budget同取舍），同一检查连败
- *   MAX_ATTEMPTS 次后清除并记日志——一个永久失败批次不该卡死该项目后续的
- *   检查调用（pendingFollowChecks 是逐条处理的，但记录条目无界增长没有意义）。
+ * 技能调度器（提案制技能进化的唯一处理方）：扫到到期的空闲检查，触发 core 提炼 pipeline（triggerFollow）。
+ * 定时器骨架在 host-kit，与记忆调度器的跟随分支共用判定 followGateDue；两处有意差异（原型结论 #1）：
+ * - 成功才清检查：记忆侧"先清后触发"靠 interval 定时保底扫补失败重试；技能侧没有保底扫，若先清，一次失败就丢掉该批增量。
+ *   改为 triggerFollow 成功 resolve 才 clearFollowCheck；失败保留检查，下个 sweep 重试同一范围。
+ * - 同检查去重：先清语义下重复触发不存在；现在检查活到成功为止，连续两个 sweep 会看到同一条检查——进行中的（项目, 会话）组合跳过，settle 后由重试计数管住无限失败。
+ * - 重试上限：内存计数（daemon 重启归零，与唤醒budget同取舍），同一检查连败 MAX_ATTEMPTS 次后清除并记日志——一个永久失败批次不该卡死该项目后续的检查调用（pendingFollowChecks 是逐条处理的，但记录条目无界增长没有意义）。
  *
- * 空闲判定复用 followGateDue（与记忆侧同一纯函数，host-kit）：end_turn 后
- * idleMinutes 内无新活动才触发；end_turn 后已有更新活动 → 清掉旧检查（新 run
- * 收尾钩子的粗查按全项目增量重排，语义等价记忆侧 I-1）。
+ * 空闲判定复用 followGateDue（与记忆侧同一纯函数，host-kit）：end_turn 后 idleMinutes 内无新活动才触发；end_turn 后已有更新活动 → 清掉旧检查（新 run 收尾钩子的粗查按全项目增量重排，语义等价记忆侧 I-1）。
  */
 import type { KclawConfig, SessionStore } from "@kclaw/core"
 import type { SkillEvolutionScheduleBook, SkillEvolutionTriggers } from "@kclaw/core"
@@ -58,16 +50,14 @@ export function startSkillScheduler(deps: {
           if (host.stopped) return
           const key = `${workdir}|${check.sessionId}`
           if (busy.has(key)) continue
-          // 会话已删（meta 缺失）的挂起检查无条件清掉：归属会话没了，检查没有
-          // 继续存在的意义，做一次提炼也只剩噪音（判据同 memory 系统的先例）。
+          // 会话已删（meta 缺失）的挂起检查无条件清掉：归属会话没了，检查没有继续存在的意义，做一次提炼也只剩噪音（判据同 memory 系统的先例）。
           if (deps.sessions.meta(check.sessionId) === undefined) {
             deps.system.clearFollowCheck(workdir, check.sessionId)
             continue
           }
           const activity = deps.system.lastActivity(workdir)
           if (activity !== "" && Date.parse(activity) > Date.parse(check.endTurnAt)) {
-            // I-1：end_turn 后已有更新活动——旧锚点被取代；新 run 收尾的粗查
-            // 若仍卷入会重排（clear-then-add），这里清旧即可。
+            // I-1：end_turn 后已有更新活动——旧锚点被取代；新 run 收尾的粗查若仍卷入会重排（clear-then-add），这里清旧即可。
             deps.system.clearFollowCheck(workdir, check.sessionId)
             continue
           }

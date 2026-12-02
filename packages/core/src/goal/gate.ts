@@ -1,9 +1,8 @@
 /**
- * /goal 质量门（issue #47）：验收命令的沙箱执行器。用户在设定目标时
- * 声明一次，此后每轮判定前自动执行——所以必须沙箱化（免审自执行的
- * 前提是可沙箱化），不可回退到无沙箱直接执行。全部通过才进判定器；任一失败
- * 短路判定器，输出成为下一轮的修正指引。进程组终止与输出截断沿 bash
- * 工具的既有纪律（detached spawn + kill(-pid)、尾部保留）。
+ * /goal 质量门（issue #47）：验收命令的沙箱执行器。
+ * 用户在设定目标时声明一次，此后每轮判定前自动执行——所以必须沙箱化（免审自执行的前提是可沙箱化），不可回退到无沙箱直接执行。
+ * 全部通过才进判定器；任一失败短路判定器，输出成为下一轮的修正指引。
+ * 进程组终止与输出截断沿 bash 工具的既有纪律（detached spawn + kill(-pid)、尾部保留）。
  */
 import type { BashSandbox } from "../sandbox/provider.js"
 import { GOAL_GATE_OUTPUT_TAIL_CHARS, GOAL_GATE_TIMEOUT_MS } from "./limits.js"
@@ -58,10 +57,9 @@ async function runOne(
 }
 
 /**
- * 执行完整组验收命令（按声明顺序串行）。sandbox 不可用时不降级为无沙箱直接执行：每条
- * 记为失败并注明原因（fail-closed——验证不可用与验证失败同处理方式，连败
- * 达上限即停，stoppedNote 会说明）。cwd = 会话工作区。`timeoutMs` 默认
- * GOAL_GATE_TIMEOUT_MS（测试可收紧）。
+ * 执行完整组验收命令（按声明顺序串行）。
+ * sandbox 不可用时不降级为无沙箱直接执行：每条记为失败并注明原因（fail-closed——验证不可用与验证失败同处理方式，连败达上限即停，stoppedNote 会说明）。
+ * cwd = 会话工作区。`timeoutMs` 默认 GOAL_GATE_TIMEOUT_MS（测试可收紧）。
  */
 export async function runAcceptanceGates(
   sandbox: BashSandbox,

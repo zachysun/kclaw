@@ -6,8 +6,8 @@
  * allow/learned rule (or a run-scoped once-approval) covers it. Replaced
  * wholesale by config `permissions.sensitiveFiles` when set.
  *
- * 常量叶子：配置默认值（storage/config.ts 的 defaultConfig）与权限判定引擎
- * 共用这一份清单。单独成文件让 storage 不必依赖 engine 实现，分层方向不反。
+ * 常量叶子：配置默认值（storage/config.ts 的 defaultConfig）与权限判定引擎共用这一份清单。
+ * 单独成文件让 storage 不必依赖 engine 实现，分层方向不反。
  */
 export const DEFAULT_SENSITIVE_FILES = [
   ".env",

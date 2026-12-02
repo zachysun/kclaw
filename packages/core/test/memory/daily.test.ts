@@ -1,7 +1,6 @@
 /**
- * Daily（日报）测试：纯函数（卡片解析 / 文件读写）+ pipeline 生成 + system
- * 触发与手动重新生成。fake LLM 与临时目录沿用记忆测试的既有写法
- * （scriptedLlm + mkdtemp + 真 SessionStore）。
+ * Daily（日报）测试：纯函数（卡片解析 / 文件读写）+ pipeline 生成 + system 触发与手动重新生成。
+ * fake LLM 与临时目录沿用记忆测试的既有写法（scriptedLlm + mkdtemp + 真 SessionStore）。
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs"

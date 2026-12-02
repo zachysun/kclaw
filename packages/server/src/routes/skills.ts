@@ -38,13 +38,8 @@ function visibilityOf(s: SkillRecord): "all" | "user-only" {
 
 /**
  * /skills 路由族：技能管理接口（CLI /skill 与 Web 技能页的共同后端）。
- * 每次请求现扫全局 <home>/skills + 可选 workdir 的 .kclaw/skills（项目级
- * 覆盖全局），与 run 时的注入同源同规则；复用技能（软链接接入）的可见
- * 档位由 .links.json 按 realpath 覆盖，与 run 组装共用同一覆盖函数。
- * user-invocable:false 的技能对用户面不存在（列表不显示、指名 404，与
- * Claude Code"从 / 菜单隐藏"的行为一致）；复用链接的管理记录直接从 .links.json 读，
- * 不受该过滤影响（否则"仅模型"档在页面上消失后无法改回；管理接口本身持
- * token 鉴权）。
+ * 每次请求现扫全局 <home>/skills + 可选 workdir 的 .kclaw/skills（项目级覆盖全局），与 run 时的注入同源同规则；复用技能（软链接接入）的可见档位由 .links.json 按 realpath 覆盖，与 run 组装共用同一覆盖函数。
+ * user-invocable:false 的技能对用户面不存在（列表不显示、指名 404，与 Claude Code"从 / 菜单隐藏"的行为一致）；复用链接的管理记录直接从 .links.json 读，不受该过滤影响（否则"仅模型"档在页面上消失后无法改回；管理接口本身持 token 鉴权）。
  */
 export function registerSkillRoutes(app: FastifyInstance, opts: { paths: KclawPaths; builtinSources?: { agent: string; dir: string }[]; pluginHomes?: { agent: string; home: string }[]; skillsEvolution?: SkillEvolutionAdmin }): void {
   const builtin = opts.builtinSources
@@ -104,8 +99,7 @@ export function registerSkillRoutes(app: FastifyInstance, opts: { paths: KclawPa
     // 旧记录（归属字段出现前建的）惰性回填：目标能匹配到已安装插件就补名。
     backfillPluginAttribution({ skillsDir: dir, pluginHomes })
     const file = readLinksFile(dir)
-    // current = 该链接的目标仍是扫描正在提供的版本（realpath 命中）；插件
-    // 升级换版本目录后旧链接仍可用但过时，页面据此刻"过时"标。
+    // current = 该链接的目标仍是扫描正在提供的版本（realpath 命中）；插件升级换版本目录后旧链接仍可用但过时，页面据此刻"过时"标。
     const current = discoveredTargetPaths({ skillsDir: opts.paths.skillsDir, builtin, pluginHomes })
     const links = file.links.map((l) => {
       let real: string | undefined
@@ -162,8 +156,7 @@ export function registerSkillRoutes(app: FastifyInstance, opts: { paths: KclawPa
     if (dir === undefined) return reply.code(400).send({ error: "workdir must be an absolute path" })
     if (!isSafeSegment(name)) return reply.code(400).send({ error: "invalid skill name" })
     if (!target.startsWith("/")) return reply.code(400).send({ error: "target must be an absolute path" })
-    // 同名自有技能：realpath 与目标一致 = 已复用（重复创建），不同 = 真冲突，
-    // 都 409 但文案区分。
+    // 同名自有技能：realpath 与目标一致 = 已复用（重复创建），不同 = 真冲突，都 409 但文案区分。
     const owned = scan(workdir).find((s) => s.name === name)
     if (owned !== undefined) {
       let ownedReal: string | undefined
@@ -240,8 +233,8 @@ export function registerSkillRoutes(app: FastifyInstance, opts: { paths: KclawPa
 
   // ---- 提案面（技能进化，治理写操作均经持 token 鉴权中间件） ---------------
 
-  /** 提案行：完整字段 + applied 提案的用量口径（Web 列表直接展示）。直接吃
-   * listProposals() 的行，避免按 id 逐条 get 造成的整目录反复重读。 */
+  /** 提案行：完整字段 + applied 提案的用量口径（Web 列表直接展示）。
+   * 直接吃 listProposals() 的行，避免按 id 逐条 get 造成的整目录反复重读。 */
   const proposalRowOf = (evo: SkillEvolutionAdmin, p: SkillProposal): SkillProposalRow => ({
     ...p,
     ...(p.appliedAt !== undefined ? { usage: evo.proposalUsage(p.id) } : {}),

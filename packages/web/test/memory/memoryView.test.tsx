@@ -1,8 +1,6 @@
 /**
- * MemoryView — 记忆管理页测试。照 jobsView.test.tsx 的 fake-api
- * 模式：ApiClient 的 get/post/patch/del/upload 全是 vi.fn，真实 ApiClient 的
- * get 是泛型 get<T>(path)（api.ts），fake 直接返回裸数据即可（组件用
- * api.get<...> 解包）。
+ * MemoryView — 记忆管理页测试。
+ * 照 jobsView.test.tsx 的 fake-api 模式：ApiClient 的 get/post/patch/del/upload 全是 vi.fn，真实 ApiClient 的 get 是泛型 get<T>(path)（api.ts），fake 直接返回裸数据即可（组件用 api.get<...> 解包）。
  */
 import { describe, it, expect, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
@@ -181,10 +179,8 @@ describe("MemoryView", () => {
   })
 
   it("does not re-fetch the lists when the parent re-renders with the same notice", async () => {
-    // 回归（审查 Important）：停留记忆 tab 时父组件重渲染（App 的 state 变化
-    // 等）不得连带重拉 projects + global。notice 由 App 的 useToasts 提供、
-    // 引用稳定（空依赖 useCallback），reloadProjects 直接依赖它——用同一
-    // notice 引用重渲染模拟父刷新，断言拉取次数不变。
+    // 回归（审查 Important）：停留记忆 tab 时父组件重渲染（App 的 state 变化等）不得连带重拉 projects + global。
+    // notice 由 App 的 useToasts 提供、引用稳定（空依赖 useCallback），reloadProjects 直接依赖它——用同一 notice 引用重渲染模拟父刷新，断言拉取次数不变。
     const api = fakeApi()
     const container = document.createElement("div")
     document.body.appendChild(container)

@@ -14,11 +14,10 @@ export interface SessionDeletedEvent { type: "session.deleted"; at: string }
 export interface SessionRestoredEvent { type: "session.restored"; at: string }
 /**
  * 会话 fork 的血缘记录（单边：只落在新会话流上，原会话一字节不动）。
- * sourceMessageId 是用户所点的语义分叉点（未归一化）；实际复制区间归一化到
- * 该消息所属 run 的结束处（见 session/fork.ts）。不带 messageId 时全量复制、
- * 或复制段内没有任何消息（空会话）时省略。title 是 fork 会话的初始标题
- * （同源多次 fork 带序号）。事件推进 updatedAt（fork 是用户可见动作），
- * 投影出 meta.forkedFrom。
+ * sourceMessageId 是用户所点的语义分叉点（未归一化）；实际复制区间归一化到该消息所属 run 的结束处（见 session/fork.ts）。
+ * 不带 messageId 时全量复制、或复制段内没有任何消息（空会话）时省略。
+ * title 是 fork 会话的初始标题（同源多次 fork 带序号）。
+ * 事件推进 updatedAt（fork 是用户可见动作），投影出 meta.forkedFrom。
  */
 export interface SessionForkedEvent { type: "session.forked"; at: string; sourceSessionId: string; sourceMessageId?: string; title: string }
 export interface SessionSetEvent { type: "session.set"; at: string; model?: string | null; mode?: import("../permissions/modes.js").PermissionMode | null; disposition?: "steer" | "wait" | "interrupt" | null }
@@ -42,10 +41,9 @@ export interface MemoryEvent {
   topic?: string; file?: string; scope?: string; source?: string
 }
 /**
- * 系统提示词全量记录（每 run 一条）。双段结构：stable（人设基础文本 + 注入约定，
- * 缓存冻结面）在前，live（认知 + 技能清单，低频变化面）在后——前缀缓存按
- * 从头逐字节相同匹配，live 变化只从变化点起失效。stable 恒有，live 仅在
- * 非空时携带。
+ * 系统提示词全量记录（每 run 一条）。
+ * 双段结构：stable（人设基础文本 + 注入约定，缓存冻结面）在前，live（认知 + 技能清单，低频变化面）在后——前缀缓存按从头逐字节相同匹配，live 变化只从变化点起失效。
+ * stable 恒有，live 仅在非空时携带。
  */
 export interface SystemEvent { type: "system"; at: string; stable: string; live?: string }
 export interface SandboxCheckedEvent {
@@ -69,9 +67,9 @@ export interface RunStartedEvent {
   permissionMode?: import("../permissions/modes.js").PermissionMode
 }
 /**
- * 一次对话运行的终点记录（每 run 恰一条，与 run.started 成对）。stopReason
- * 为 error 时带 error；正常终点的 usage 为全程累计用量。aborted 也是正常终点
- * （用户中止是有意的终止，不是故障）。
+ * 一次对话运行的终点记录（每 run 恰一条，与 run.started 成对）。
+ * stopReason 为 error 时带 error；正常终点的 usage 为全程累计用量。
+ * aborted 也是正常终点（用户中止是有意的终止，不是故障）。
  */
 export interface RunEndedEvent {
   type: "run.ended"; at: string
@@ -89,11 +87,9 @@ export interface PermissionDecidedEvent {
 }
 
 /**
- * 技能提案审计事件（skill/* 家族，现状唯一的技能写路径记录）：提案的产生
- * 与治理状态迁移各落一条。真相在 <skillsDir>/.proposals/ 的提案文件，事件
- * 只记录——不进 meta 投影、不推进 updatedAt（与 memory 事件同约定）。归属：
- * follow/skill_create = 来源会话；admin（路由治理动作）= 项目最近活动会话
- * （scope=project）或最近全局会话（scope=global），无会话则跳过。
+ * 技能提案审计事件（skill/* 家族，现状唯一的技能写路径记录）：提案的产生与治理状态迁移各落一条。
+ * 真相在 <skillsDir>/.proposals/ 的提案文件，事件只记录——不进 meta 投影、不推进 updatedAt（与 memory 事件同约定）。
+ * 归属：follow/skill_create = 来源会话；admin（路由治理动作）= 项目最近活动会话（scope=project）或最近全局会话（scope=global），无会话则跳过。
  */
 export interface SkillEvent {
   type: "skill"; at: string
@@ -126,10 +122,8 @@ export interface TeamTaskUpdatedEvent { type: "team.task.updated"; version: 1; a
 export type TeamAuditEvent = TeamCreatedEvent | TeamMemberProvisionedEvent | TeamMemberSettledEvent | TeamMessageQueuedEvent | TeamMessageDeliveredEvent | TeamTaskCreatedEvent | TeamTaskUpdatedEvent
 
 // ---- /goal events (issue #47) ----
-// goal.set 携带变更后的完整快照（所有变更形态经 op 区分）；goal.cleared
-// 整体移除；goal.checked 只记录（判定器调用与验收输出，不进 meta 投影、
-// 不推进 updatedAt——与 skill/memory 审计事件同约定）。快照类型见
-// @kclaw/core/goal（GoalSnapshot）。
+// goal.set 携带变更后的完整快照（所有变更形态经 op 区分）；goal.cleared 整体移除；goal.checked 只记录（判定器调用与验收输出，不进 meta 投影、不推进 updatedAt——与 skill/memory 审计事件同约定）。
+// 快照类型见 @kclaw/core/goal（GoalSnapshot）。
 
 export interface GoalSetEvent {
   type: "goal.set"; at: string
@@ -140,8 +134,7 @@ export interface GoalSetEvent {
 export interface GoalClearedEvent { type: "goal.cleared"; at: string; hadState: import("../goal/types.js").GoalState }
 /**
  * 一轮判定记录（每轮至多一条）：验收命令输出 + 判定器裁决（或失败原因）。
- * gates 全过才有 verdict；判定器解析/传输失败时 judgeError 记录归类
- * 与摘要（熔断计数的依据在调用方内存里，事件只记录）。
+ * gates 全过才有 verdict；判定器解析/传输失败时 judgeError 记录归类与摘要（熔断计数的依据在调用方内存里，事件只记录）。
  */
 export interface GoalCheckedEvent {
   type: "goal.checked"; at: string
@@ -159,10 +152,8 @@ export interface GoalCheckedEvent {
 export type GoalEvent = GoalSetEvent | GoalClearedEvent | GoalCheckedEvent
 
 /**
- * todo 快照写入（模型自组织的会话级清单）：全量替换、后写胜出——一个事件
- * 就是完整可审计的状态，重放/审计/UI 零合并逻辑。归属会话（不刷 updatedAt，
- * 与 skill/memory 审计事件同约定：清单不是对话活动）；fork 复制历史即天然
- * 继承快照，分叉后各自独立。
+ * todo 快照写入（模型自组织的会话级清单）：全量替换、后写胜出——一个事件就是完整可审计的状态，重放/审计/UI 零合并逻辑。
+ * 归属会话（不刷 updatedAt，与 skill/memory 审计事件同约定：清单不是对话活动）；fork 复制历史即天然继承快照，分叉后各自独立。
  */
 export interface TodoItem {
   content: string
@@ -181,8 +172,7 @@ export interface HookEvent {
   outcome: "ok" | "failed" | "timeout"
   durationMs: number
   /**
-   * 归属 run：run-after 等位置的钩子在 run.ended 写入磁盘之后执行（runAgent
-   * 返回后的收尾链），物理位置在 run 边界之外，归属靠本字段而非位置夹逼。
+   * 归属 run：run-after 等位置的钩子在 run.ended 写入磁盘之后执行（runAgent 返回后的收尾链），物理位置在 run 边界之外，归属靠本字段而非位置夹逼。
    */
   runId?: string
 }

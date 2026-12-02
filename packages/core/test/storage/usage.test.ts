@@ -193,8 +193,8 @@ describe("UsageStore kind 列（主 run / 后台任务口径）", () => {
   })
 
   it("session buckets fold main runs only — chores stay out of the hit-rate denominator", () => {
-    // 实测场景：memory 提取（0% 命中，无前缀可比性）混进会话桶曾把 74% 的
-    // 主对话命中率拉成 29%。会话桶只折 run 行，旁路花费留在 day/kind 维度。
+    // 实测场景：memory 提取（0% 命中，无前缀可比性）混进会话桶曾把 74% 的主对话命中率拉成 29%。
+    // 会话桶只折 run 行，旁路花费留在 day/kind 维度。
     const { store, cleanup } = makeStore()
     try {
       store.record({ sessionId: "s1", runId: "r1", model: "glm", kind: "run", inputTokens: 400, outputTokens: 40, cacheReadTokens: 300, at: "2026-08-25T10:00:00.000Z" })

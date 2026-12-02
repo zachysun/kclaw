@@ -56,8 +56,7 @@ const MAX_PROPOSALS_PER_BATCH = 3
 /** 调度记录 + 粗查：run 收尾钩子（considerFollowCheck）与 server 调度器调用。 */
 export interface SkillEvolutionScheduleBook {
   /**
-   * run 收尾粗查（纯读、零 LLM）：范围 = 该项目全部会话（含子会话）各自的
-   * 增量；卷入任一技能才排检查（同会话重复排=锚点刷新），未卷入不动增量进度。
+   * run 收尾粗查（纯读、零 LLM）：范围 = 该项目全部会话（含子会话）各自的增量；卷入任一技能才排检查（同会话重复排=锚点刷新），未卷入不动增量进度。
    */
   considerFollowCheck(sessionId: string, endTurnAt: string, installedNames: readonly string[]): { involved: boolean; names: string[] }
   pendingFollowChecks(workdir: string): FollowCheck[]
@@ -69,9 +68,7 @@ export interface SkillEvolutionScheduleBook {
 /** 提炼触发入口：server 调度器（triggerFollow）与 skill_create 工具（propose）调用。 */
 export interface SkillEvolutionTriggers {
   /**
-   * 补查提炼：逐会话增量各调一次提炼 LLM；拿到合法 JSON（含 0 条）即推进
-   * 该会话增量进度，单会话失败不阻塞其他会话，有失败时整体 reject（增量进度保留，
-   * 调度器下个 sweep 重试同一范围），全部成功才 resolve。
+   * 补查提炼：逐会话增量各调一次提炼 LLM；拿到合法 JSON（含 0 条）即推进该会话增量进度，单会话失败不阻塞其他会话，有失败时整体 reject（增量进度保留，调度器下个 sweep 重试同一范围），全部成功才 resolve。
    */
   triggerFollow(workdir: string, sessionId: string): Promise<void>
   /** skill_create 提案面：kind/scope 由系统推导，模型不给这两个参数。 */
@@ -104,10 +101,8 @@ export interface SkillEvolutionDeps {
 }
 
 /**
- * Evolution gate：`skills.evolution` 配置的唯一读法——enabled 严格为 true
- * 才算开，idleMinutes 默认 0。"开启" = enabled 且 idleMinutes > 0；run 收尾
- * 钩子、server 调度器与 skill_create 组装三处都经这里判定，语义改动只改
- * 这一处。
+ * Evolution gate：`skills.evolution` 配置的唯一读法——enabled 严格为 true 才算开，idleMinutes 默认 0。
+ * "开启" = enabled 且 idleMinutes > 0；run 收尾钩子、server 调度器与 skill_create 组装三处都经这里判定，语义改动只改这一处。
  */
 export interface EvolutionGate {
   enabled: boolean
@@ -273,8 +268,7 @@ export class SkillEvolutionSystem implements SkillEvolutionScheduleBook, SkillEv
     }
     const workdir = this.#workdirOf(sessionId)
     const projectDir = projectSkillsDir(workdir)
-    // kind/scope 系统推导：项目副本命中 → project + 当前会话 workdir；仅全局
-    // 命中 → global；未装 → new，一律 project（影响面小的方向）。
+    // kind/scope 系统推导：项目副本命中 → project + 当前会话 workdir；仅全局命中 → global；未装 → new，一律 project（影响面小的方向）。
     const scope = existsSync(join(projectDir, input.name, "SKILL.md"))
       ? "project"
       : existsSync(join(this.#skillsDir, input.name, "SKILL.md"))
@@ -380,8 +374,7 @@ export class SkillEvolutionSystem implements SkillEvolutionScheduleBook, SkillEv
 
   /**
    * 提炼 JSON 解析与逐条校验（照 memory #extract 的逐条容错）：cap 3、
-   * kind/name/content 非法丢弃、scope 非法回退 project、revise 目标不存在
-   * 或是复用链接技能丢弃（丢弃只影响该条，其余照常）。
+   * kind/name/content 非法丢弃、scope 非法回退 project、revise 目标不存在或是复用链接技能丢弃（丢弃只影响该条，其余照常）。
    */
   #parseProposalItems(raw: string, workdir: string): Array<Omit<SkillProposal, "id" | "status" | "createdAt" | "source" | "sourceSessionId">> {
     let text = raw.trim()
@@ -389,8 +382,7 @@ export class SkillEvolutionSystem implements SkillEvolutionScheduleBook, SkillEv
     if (fenced !== null) text = fenced[1]!.trim()
     let parsed: unknown
     try { parsed = JSON.parse(text) } catch {
-      // JSON 不可解析按放弃处理并推进（照记忆的既有取舍）：重试同一批
-      // 大概率得到同样不可解析的输出，安静结束优于无限重试。
+      // JSON 不可解析按放弃处理并推进（照记忆的既有取舍）：重试同一批大概率得到同样不可解析的输出，安静结束优于无限重试。
       this.#log("kclaw skills extract: unparseable response, batch abandoned")
       return []
     }
@@ -413,8 +405,7 @@ export class SkillEvolutionSystem implements SkillEvolutionScheduleBook, SkillEv
         this.#log(`kclaw skills extract: dropping malformed proposal (kind=${String(x.kind)} name=${name})`)
         continue
       }
-      // 同一条 cap 规则覆盖两条写入路径（skill_create 侧显式报错，这里按
-      // 逐条容错丢弃），ProposalStore.create 里另有防御性 throw。
+      // 同一条 cap 规则覆盖两条写入路径（skill_create 侧显式报错，这里按逐条容错丢弃），ProposalStore.create 里另有防御性 throw。
       if (isOverSkillContentCap(content)) {
         this.#log(`kclaw skills extract: dropping over-cap proposal: ${name}`)
         continue
@@ -441,11 +432,8 @@ export class SkillEvolutionSystem implements SkillEvolutionScheduleBook, SkillEv
 }
 
 /**
- * 卷入判定（纯读）：assistant 消息的 skill_read/skill_list 工具调用块，或
- * user 消息文本里命中已装技能名的 /记号。/记号 正则即 SKILL_MENTION_REGEX
- * （与 matchSkillInvocations 共用同一常量），但匹配集合是全部已装技能名——
- * 那边按 user-invocable 档位过滤（渐进披露的用户面口径），观察面刻意更宽：
- * user-invocable:false 的技能被指名同样是"卷入"。
+ * 卷入判定（纯读）：assistant 消息的 skill_read/skill_list 工具调用块，或 user 消息文本里命中已装技能名的 /记号。
+ * /记号 正则即 SKILL_MENTION_REGEX（与 matchSkillInvocations 共用同一常量），但匹配集合是全部已装技能名——那边按 user-invocable 档位过滤（渐进披露的用户面口径），观察面刻意更宽：user-invocable:false 的技能被指名同样是"卷入"。
  */
 function collectInvolvedNames(m: Message, installed: ReadonlySet<string>, out: Set<string>): void {
   if (m.role === "assistant") {

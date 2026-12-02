@@ -1,7 +1,6 @@
 /**
- * /sessions/:id/goal 路由族测试（issue #47）：路由层行为——未知会话 404、
- * 无 host 503、body 校验 400、动作与设定的透传（stub goal host 记录调用，
- * compact.test.ts 同款做法）。驱动器行为在 test/goal-loop.test.ts。
+ * /sessions/:id/goal 路由族测试（issue #47）：路由层行为——未知会话 404、无 host 503、body 校验 400、动作与设定的透传（stub goal host 记录调用，compact.test.ts 同款做法）。
+ * 驱动器行为在 test/goal-loop.test.ts。
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import { mkdtemp, rm } from "node:fs/promises"

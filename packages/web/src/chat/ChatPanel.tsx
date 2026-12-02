@@ -81,20 +81,17 @@ export interface ChatPanelProps {
    * page's「返回主会话」button (the child never appears in the sidebar). */
   onReturnToParent?: (parentId: string) => void
   /**
-   * Session fork 成功后上抛新会话 meta：所有方（App）负责跳转、侧栏刷新与
-   * 全局 toast（带"返回原会话"动作）。失败留在本会话，走本面板通知条。
+   * Session fork 成功后上抛新会话 meta：所有方（App）负责跳转、侧栏刷新与全局 toast（带"返回原会话"动作）。
+   * 失败留在本会话，走本面板通知条。
    */
   onForked?: (meta: import("../types.js").SessionMeta) => void
   /**
-   * 连接状态上抛（App 顶栏状态点）：open = 已收到 subscribe 确认（socket
-   * 已开、鉴权通过、正在推本会话事件）；connecting = 建连/重连中；closed =
-   * 连接掉了（重连进行中或已放弃）。借 {type:"subscribed"} ack 帧判定 open，
-   * 不动 ws 客户端本身。
+   * 连接状态上抛（App 顶栏状态点）：open = 已收到 subscribe 确认（socket 已开、鉴权通过、正在推本会话事件）；connecting = 建连/重连中；closed = 连接掉了（重连进行中或已放弃）。
+   * 借 {type:"subscribed"} ack 帧判定 open，不动 ws 客户端本身。
    */
   onConnectionState?: (state: "connecting" | "open" | "closed") => void
   /**
-   * 单次预填种子（App 层 daily 卡片展开选项带入）：非空时开场文案写进
-   * Composer 草稿并回调清除；不自动发送。
+   * 单次预填种子（App 层 daily 卡片展开选项带入）：非空时开场文案写进 Composer 草稿并回调清除；不自动发送。
    */
   draftSeed?: string | null
   onSeedConsumed?: () => void
@@ -148,8 +145,8 @@ function errorFrameMessage(frame: unknown): string | null {
   return typeof message === "string" ? message : null
 }
 
-/** localPicks updater：删除提交文本等于给定文本的决策条目（错误帧回滚用，
- * 文本是决策的唯一客户端可见标识）。没有匹配条目时保持原引用。 */
+/** localPicks updater：删除提交文本等于给定文本的决策条目（错误帧回滚用，文本是决策的唯一客户端可见标识）。
+ * 没有匹配条目时保持原引用。 */
 function dropLocalPick(text: string): (prev: Map<string, UiCardAction>) => Map<string, UiCardAction> {
   return (prev) => {
     let changed = false
@@ -168,27 +165,21 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
   const [view, setViewState] = useState<ChatState>(() => initChat(initialMessages))
   const [notice, setNotice] = useState<string | null>(null)
   const [forkPending, setForkPending] = useState(false)
-  // 拖放附件的待发列表：上传中的条目没有 path（chip 显示 上传中…，发送被
-  // 拦下），POST 返回后就位。会话切换即清空（上传目标绑定在上传时的 sessionId
-  // 上，带着旧工作区的路径跨会话发送是错的）。
+  // 拖放附件的待发列表：上传中的条目没有 path（chip 显示 上传中…，发送被拦下），POST 返回后就位。
+  // 会话切换即清空（上传目标绑定在上传时的 sessionId 上，带着旧工作区的路径跨会话发送是错的）。
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([])
-  // 已装用户可见技能：出现在斜杠菜单的动态命令（/技能名），会话切换重拉
-  // （项目级技能跟会话工作目录）。拉取失败静默——菜单少几条不碍聊天。
+  // 已装用户可见技能：出现在斜杠菜单的动态命令（/技能名），会话切换重拉（项目级技能跟会话工作目录）。
+  // 拉取失败静默——菜单少几条不碍聊天。
   const [skillRows, setSkillRows] = useState<Array<{ name: string; description: string; origin: string; visibility: string; plugin?: string }>>([])
-  // 会话工作区内的文件清单：@ 文件指定的候选源，会话/工作目录变化重拉
-  // （失败静默——抽屉没候选不碍聊天）。
+  // 会话工作区内的文件清单：@ 文件指定的候选源，会话/工作目录变化重拉（失败静默——抽屉没候选不碍聊天）。
   const [mentionFiles, setMentionFiles] = useState<readonly string[]>([])
   const [mentionTruncated, setMentionTruncated] = useState(false)
   // 通知条的可点击动作（memory.written 跳转）：与 notice 同生命周期。
   const [noticeAction, setNoticeAction] = useState<(() => void) | null>(null)
-  // 会话用量状态条的刷新拍子：每收尾一个 run +1，驱动 SessionUsageStrip
-  // 重拉 /usage（run-after 钩子先写 usage 表，run.completed 帧后到，无竞态）。
+  // 会话用量状态条的刷新拍子：每收尾一个 run +1，驱动 SessionUsageStrip 重拉 /usage（run-after 钩子先写 usage 表，run.completed 帧后到，无竞态）。
   const [usageTick, setUsageTick] = useState(0)
-  // 改动抽屉（ChangesPanel）：changesTick 在 run 收尾帧时 +1，无条件驱动
-  // 清单重拉（胶囊计数在抽屉关闭时也要新）；messageTick 每个消息帧 +1，只
-  // 由打开着的抽屉读取（关闭时流式期间每步一次 events.jsonl 全量扫描没有
-  // 意义，见 ChangesPanel）。changesFocus 是工具卡的跳转信号（在改动抽屉
-  // 中查看 →），每次点击新对象、重复点击同一路径也会重新定位。
+  // 改动抽屉（ChangesPanel）：changesTick 在 run 收尾帧时 +1，无条件驱动清单重拉（胶囊计数在抽屉关闭时也要新）；messageTick 每个消息帧 +1，只由打开着的抽屉读取（关闭时流式期间每步一次 events.jsonl 全量扫描没有意义，见 ChangesPanel）。
+  // changesFocus 是工具卡的跳转信号（在改动抽屉中查看 →），每次点击新对象、重复点击同一路径也会重新定位。
   const [changesTick, setChangesTick] = useState(0)
   const [messageTick, setMessageTick] = useState(0)
   const [changesFocus, setChangesFocus] = useState<ChangesFocus | null>(null)
@@ -200,16 +191,15 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
     window.addEventListener(OPEN_CHANGES, handler)
     return () => window.removeEventListener(OPEN_CHANGES, handler)
   }, [])
-  // 通知条的三条清除路径共用：输入即清（onDraftChange）、× 关闭、点击跳转
-  // 后即清；切换会话也走它（见 sessionRef effect）。
+  // 通知条的三条清除路径共用：输入即清（onDraftChange）、× 关闭、点击跳转后即清；切换会话也走它（见 sessionRef effect）。
   const clearNotice = useCallback((): void => {
     setNotice(null)
     setNoticeAction(null)
   }, [])
   // 发送处置：三选的当前选择，显式带在每条 send_message 上。
   const [disposition, setDisposition] = useState<Disposition>("steer")
-  // Agent team：面板数据与 composer 的说话目标（null = 对组长）。目标保持
-  // sticky——连续对同一组员说话不用每次重选，点组长卡或 chip 上的 × 切回。
+  // Agent team：面板数据与 composer 的说话目标（null = 对组长）。
+  // 目标保持 sticky——连续对同一组员说话不用每次重选，点组长卡或 chip 上的 × 切回。
   const [teamTarget, setTeamTarget] = useState<string | null>(null)
   // 面板数据的拉取骨架（进行中防抖、迟到响应的会话归属守卫、条件轮询、
   // 命令式 refresh）住在 useSessionResource，与 goal 视图共用同一份骨架。
@@ -226,8 +216,8 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
           return panel !== null && panel.identity === "lead" ? panel : null
         })
         .catch((err: unknown) => {
-          // 404 = 该会话不在任何团队里（普通会话常态）；其余失败静默——面板
-          // 保留旧数据，下一轮帧或定时器再刷。会话已切换的迟到响应由骨架丢弃。
+          // 404 = 该会话不在任何团队里（普通会话常态）；其余失败静默——面板保留旧数据，下一轮帧或定时器再刷。
+          // 会话已切换的迟到响应由骨架丢弃。
           if (err instanceof ApiError && err.status === 404) return null
           throw err
         }),
@@ -235,10 +225,7 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
     poll: { intervalMs: 5000, when: (panel) => panel !== null },
   })
   // /goal 目标循环视图（GET /sessions/:id/goal；goal:null = 无目标，不渲染）。
-  // 拉取时机：会话切换（清空重拉）、goal.* 追加帧（判定/状态迁移的即时刻
-  // 画）、动作后手动刷新；armed+active 时 5s 轮询保底（判定器在 daemon 侧
-  // 异步推进，不发本会话的流，轮询是面板跟上进度的唯一途径；armed=false
-  // 的重启后待恢复态不轮询——没有会变化的东西）。
+  // 拉取时机：会话切换（清空重拉）、goal.* 追加帧（判定/状态迁移的即时刻画）、动作后手动刷新；armed+active 时 5s 轮询保底（判定器在 daemon 侧异步推进，不发本会话的流，轮询是面板跟上进度的唯一途径；armed=false 的重启后待恢复态不轮询——没有会变化的东西）。
   const { data: goalView, setData: setGoalView, refresh: refreshGoal } = useSessionResource<GoalView>({
     sessionId,
     fetcher: (sid) =>
@@ -249,9 +236,7 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
     poll: { intervalMs: 5000, when: (view) => view !== null && view.goal.state === "active" && view.armed === true },
   })
 
-  // 一次性 interrupt 的复位基准：点「中断」
-  // 不写会话级覆盖，这条发完切回该档——中断是瞬时意图，不做成模式（与 CLI
-  // 的 /interrupt 行为一致，避免跨客户端"来一条、断一条"）。
+  // 一次性 interrupt 的复位基准：点「中断」不写会话级覆盖，这条发完切回该档——中断是瞬时意图，不做成模式（与 CLI 的 /interrupt 行为一致，避免跨客户端"来一条、断一条"）。
   const baseDispositionRef = useRef<Disposition>("steer")
   const clientRef = useRef<WsClient>(ws)
   clientRef.current = ws
@@ -278,9 +263,7 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
     } else {
       sessionRef.current = sessionId
       updateView(() => initChat(initialMessages))
-      // 换会话即换语境：上一条会话的通知（重连结果、操作失败等）不属于
-      // 新会话，随视图一起清掉；拖放附件同理（上传目标绑定在上传时的
-      // sessionId 上，路径指向旧工作区，不能带进新会话的发送）。
+      // 换会话即换语境：上一条会话的通知（重连结果、操作失败等）不属于新会话，随视图一起清掉；拖放附件同理（上传目标绑定在上传时的 sessionId 上，路径指向旧工作区，不能带进新会话的发送）。
       clearNotice()
       setPendingAttachments([])
     }
@@ -300,17 +283,13 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
     }
 
     const refreshMessages = async (): Promise<{ ok: boolean; resent: number }> => {
-      // 断线期间未确认的发送先抓快照（issue #8 补发）：mergeQueue 会按服务端
-      // 快照整体重建队列行——未送达消息的 local- 行不会留存，素材必须在重建
-      // 之前抓。
+      // 断线期间未确认的发送先抓快照（issue #8 补发）：mergeQueue 会按服务端快照整体重建队列行——未送达消息的 local- 行不会留存，素材必须在重建之前抓。
       let pendingBefore: PendingSend[] = []
       updateView((v) => {
         pendingBefore = collectPendingSends(v)
         return v
       })
-      // 全量消息 + 队列快照并行拉取（重连纠偏），两个方向彼此独立：
-      // 队列拉取失败不阻塞消息合并（事件流会继续纠偏）；消息拉取失败照样合并
-      // 队列——排队气泡的重建不依赖消息基线。
+      // 全量消息 + 队列快照并行拉取（重连纠偏），两个方向彼此独立：队列拉取失败不阻塞消息合并（事件流会继续纠偏）；消息拉取失败照样合并队列——排队气泡的重建不依赖消息基线。
       const [messagesResult, queueResult] = await Promise.allSettled([
         api.get<Message[]>(`/sessions/${encodeURIComponent(sessionId)}/messages`),
         api.get<Array<{ messageId: string; disposition: string; text: string }>>(
@@ -329,9 +308,8 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
         updateView((v) => mergeQueue(v, queueResult.value))
       }
       if (!ok) return { ok: false, resent: 0 }
-      // 同步之后仍无踪迹的快照项 = 从未到达 daemon（CLI 重发规则的同一窗口）：
-      // 清掉残留的乐观行，按原处置逐条补发——补发走新 client 的发送缓冲，
-      // 鉴权帧仍然最先。已对上的消息绝不重发（防服务端重复处理）。
+      // 同步之后仍无踪迹的快照项 = 从未到达 daemon（CLI 重发规则的同一窗口）：清掉残留的乐观行，按原处置逐条补发——补发走新 client 的发送缓冲，鉴权帧仍然最先。
+      // 已对上的消息绝不重发（防服务端重复处理）。
       const undelivered = undeliveredPendingSends(pendingBefore, viewRef.current)
       if (undelivered.length > 0) {
         updateView((v) => dropLocalPending(v, undelivered.map((s) => s.text)))
@@ -340,8 +318,7 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
       return { ok: true, resent: undelivered.length }
     }
 
-    // 跨客户端行补文本：message.queued 载荷不带文本——别的客户端（CLI、另一
-    // 浏览器）排队的消息在本端写入空文本行，拉一次队列快照把 text 补上。
+    // 跨客户端行补文本：message.queued 载荷不带文本——别的客户端（CLI、另一浏览器）排队的消息在本端写入空文本行，拉一次队列快照把 text 补上。
     // in-flight 防抖；失败静默（下次纠偏路径再补）。
     let resyncingQueue = false
     const refreshQueueText = async (): Promise<void> => {
@@ -372,15 +349,12 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
                 const title = frame.payload.title
                 if (typeof title === "string") onSessionRenamed?.(sessionId, title)
               }
-              // memory.written 是跨视图的写入反馈（写入通知）：不进
-              // reducer，走 ChatView 的一次性 notice（输入即清，见 onDraftChange）；
-              // 通知条可点击跳转记忆页对应文件，点击动作由 owner 提供。
+              // memory.written 是跨视图的写入反馈（写入通知）：不进 reducer，走 ChatView 的一次性 notice（输入即清，见 onDraftChange）；通知条可点击跳转记忆页对应文件，点击动作由 owner 提供。
               if (frame.type === "memory.written") {
                 const info = frame.payload
                 if (typeof info.path === "string") {
                   setNotice(`已写入记忆: ${info.path}`)
-                  // 注意：setState 把函数当 updater 执行，这里必须返回函数而非直接
-                  // 传 `() => onOpenMemoryWritten(info)`（那样 state 会被算成返回值 undefined）。
+                  // 注意：setState 把函数当 updater 执行，这里必须返回函数而非直接传 `() => onOpenMemoryWritten(info)`（那样 state 会被算成返回值 undefined）。
                   setNoticeAction(onOpenMemoryWritten === undefined ? null : () => () => onOpenMemoryWritten(info))
                 }
               }
@@ -392,9 +366,8 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
                 const eventType = (frame.payload as { eventType?: unknown }).eventType
                 if (typeof eventType === "string" && eventType.startsWith("goal.")) refreshGoal()
               }
-              // 团队面板跟随运行帧刷新：组长建团/派活/组员消息进出都会落在
-              // 这几类帧上；组员自己的 run 帧不走本会话的流，由下面的定时
-              // 轮询保底。无团队时帧不触发拉取（面板为 null，切会话时已拉过）。
+              // 团队面板跟随运行帧刷新：组长建团/派活/组员消息进出都会落在这几类帧上；组员自己的 run 帧不走本会话的流，由下面的定时轮询保底。
+              // 无团队时帧不触发拉取（面板为 null，切会话时已拉过）。
               if (
                 (frame.type === "run.started" || frame.type === "run.completed" || frame.type === "run.failed" || frame.type === "message.created" || frame.type === "message.completed") &&
                 teamPanelRef.current !== null
@@ -419,20 +392,16 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
             } else {
               const message = errorFrameMessage(frame)
               if (message !== null) {
-                // 错误帧伴随回滚最早一条未确认的乐观发送：send_message /
-                // message.retry 被 daemon 拒绝时，乐观回显（气泡或排队行）
-                // 没有任何服务端事件会来认领它，不回滚就永远停在"待确认"态。
-                // 帧按线序到达，ack 先于任何后续帧，已确认的发送不受影响——
-                // 与 ack 采纳（adoptQueuedId）对称。无待确认发送时是空操作。
+                // 错误帧伴随回滚最早一条未确认的乐观发送：send_message / message.retry 被 daemon 拒绝时，乐观回显（气泡或排队行）没有任何服务端事件会来认领它，不回滚就永远停在"待确认"态。
+                // 帧按线序到达，ack 先于任何后续帧，已确认的发送不受影响——与 ack 采纳（adoptQueuedId）对称。
+                // 无待确认发送时是空操作。
                 let droppedText: string | null = null
                 updateView((v) => {
                   const rolled = dropEarliestPendingSend(v)
                   droppedText = rolled.droppedText
                   return { ...rolled.state, error: message }
                 })
-                // 被拒的是 UI 卡决策时同步清掉本地已选态：卡片恢复可点、
-                // 聚合条恢复显示（决策文案按行文本反查——同一张卡的决策
-                // 文案唯一）。
+                // 被拒的是 UI 卡决策时同步清掉本地已选态：卡片恢复可点、聚合条恢复显示（决策文案按行文本反查——同一张卡的决策文案唯一）。
                 if (droppedText !== null) setLocalPicks(dropLocalPick(droppedText))
               }
             }
@@ -581,9 +550,8 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
     [api, sessionId, permissionMode],
   )
 
-  // 压缩审计：会话选中时与消息并行拉一次 GET
-  // /sessions/:id/compactions（参考 AuditView 的 api 用法）。失败静默——
-  // 折叠条只是增强显示，compactions 保持 null 就不渲染审计条。
+  // 压缩审计：会话选中时与消息并行拉一次 GET /sessions/:id/compactions（参考 AuditView 的 api 用法）。
+  // 失败静默——折叠条只是增强显示，compactions 保持 null 就不渲染审计条。
   const [compactions, setCompactions] = useState<CompactionRecordView[] | null>(null)
   useSilentFetch(
     () => {
@@ -595,8 +563,7 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
   )
 
   // 已装用户可见技能清单：斜杠菜单的动态命令数据源（会话切换重拉，失败静默）。
-  // 面板跨 tab 保活不重挂，技能页的复用/提案采纳等写操作广播 SKILLS_CHANGED
-  // （照上面 PROVIDERS_CHANGED 的先例），收到即重拉，斜杠菜单即时跟进。
+  // 面板跨 tab 保活不重挂，技能页的复用/提案采纳等写操作广播 SKILLS_CHANGED（照上面 PROVIDERS_CHANGED 的先例），收到即重拉，斜杠菜单即时跟进。
   const refreshSkills = useCallback((): void => {
     const q = workdir ? `?workdir=${encodeURIComponent(workdir)}` : ""
     api
@@ -625,14 +592,12 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
     [api, workdir],
   )
 
-  // 会话切换：说话目标归位（新会话从"对组长"开始）。面板的立即拉取与
-  // 5s 轮询保底（组员侧的忙闲、任务认领不发本会话的流，只有面板轮询
-  // 能看到；进行中防抖让轮询天然串行）由 useSessionResource 的骨架承担。
+  // 会话切换：说话目标归位（新会话从"对组长"开始）。
+  // 面板的立即拉取与 5s 轮询保底（组员侧的忙闲、任务认领不发本会话的流，只有面板轮询能看到；进行中防抖让轮询天然串行）由 useSessionResource 的骨架承担。
   useEffect(() => {
     setTeamTarget(null)
   }, [sessionId])
-  // 目标组员被移除/改名后失效：面板刷新发现名单里没有他了就切回组长，
-  // 否则下一次发送会撞上 daemon 的"未知组员"错误帧。
+  // 目标组员被移除/改名后失效：面板刷新发现名单里没有他了就切回组长，否则下一次发送会撞上 daemon 的"未知组员"错误帧。
   useEffect(() => {
     if (teamTarget !== null && teamPanel !== null && !teamPanel.members.some((m) => m.name === teamTarget)) {
       setTeamTarget(null)
@@ -656,8 +621,7 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
       ...(target !== undefined && target !== null ? { target } : {}),
       ...(uiAction !== undefined ? { uiAction } : {}),
     })
-    // 定向给组员的发送不做乐观回显：daemon 会把这条消息落进组长历史并以
-    // message.created 广播回来，本端再叠本地行就是双份。
+    // 定向给组员的发送不做乐观回显：daemon 会把这条消息落进组长历史并以 message.created 广播回来，本端再叠本地行就是双份。
     if (target !== undefined && target !== null) return
     updateView((v) =>
       v.runState === "running" || v.compacting === true
@@ -668,16 +632,13 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
   /**
    * UI 卡动作回传：按钮点击/表单提交格式化成用户消息走普通提交链路（排队、
    * Stop、审计语义全继承）；帧上带 uiAction 来源标记，渲染侧据此反查已选态。
-   * 点击即写 localPicks——spec 的"本地立即置灰"半句：乐观回显尚未变成带
-   * uiAction 的持久消息之前，按钮就已禁用，连点不会重复提交。
+   * 点击即写 localPicks——spec 的"本地立即置灰"半句：乐观回显尚未变成带 uiAction 的持久消息之前，按钮就已禁用，连点不会重复提交。
    * 回调 render-stable（MessageBubble 是 memo 的）。
    */
   const [localPicks, setLocalPicks] = useState<Map<string, UiCardAction>>(() => new Map())
   const handleUiAction = useCallback((callId: string, action: UiCardAction) => {
     if (action.text === undefined || action.text === "") return
-    // 决策类点击立即写已选态（乐观置灰：乐观回显尚未变成带 uiAction 的
-    // 持久消息之前按钮就已禁用，连点不会重复提交）；提问类（折线点位
-    // 追问）可重复，不写已选态。
+    // 决策类点击立即写已选态（乐观置灰：乐观回显尚未变成带 uiAction 的持久消息之前按钮就已禁用，连点不会重复提交）；提问类（折线点位追问）可重复，不写已选态。
     if (action.decision === true) setLocalPicks((prev) => new Map(prev).set(callId, action))
     try {
       sendMessageRaw(action.text, undefined, [], null, {
@@ -687,8 +648,7 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
         ...(action.decision === true ? { decision: true } : {}),
       })
     } catch {
-      // 断连时 socket.send 直接抛错：决策的乐观已选态必须回滚（按钮恢复
-      // 可点），否则按钮停在假拍板（已选择）而消息从未离开本机。
+      // 断连时 socket.send 直接抛错：决策的乐观已选态必须回滚（按钮恢复可点），否则按钮停在假拍板（已选择）而消息从未离开本机。
       if (action.decision === true) {
         setLocalPicks((prev) => {
           const next = new Map(prev)
@@ -699,16 +659,14 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
       setNotice("连接不可用，请稍后重试")
       return
     }
-    // 本端拍板即刷侧栏（meta 投影里 uiPending 的移除要等下一次 /sessions 拉取；
-    // 事件让角标即时消失，其他设备走既有 10s 轮询收敛）。提问类动作不改
-    // meta 投影，这次刷新对它是幂等空转。
+    // 本端拍板即刷侧栏（meta 投影里 uiPending 的移除要等下一次 /sessions 拉取；事件让角标即时消失，其他设备走既有 10s 轮询收敛）。
+    // 提问类动作不改 meta 投影，这次刷新对它是幂等空转。
     emitSessionsChanged()
   }, [sendMessageRaw])
 
   /** callId → 已发生的卡动作（反查持久已选态：按钮禁用、表单快照）。
    * 持久消息优先，本地点击补位（窗口期：发送后 message.created 到达前）。
-   * 只认决策类动作：提问类回传（折线点位追问）不产生已选态——混合卡
-   * （按钮与折线同卡）上追问一个点，按钮的决策保持未决。 */
+   * 只认决策类动作：提问类回传（折线点位追问）不产生已选态——混合卡（按钮与折线同卡）上追问一个点，按钮的决策保持未决。 */
   const uiPicks = useMemo(() => {
     const picks = new Map(localPicks)
     for (const m of view.messages) {
@@ -723,8 +681,8 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
     return picks
   }, [localPicks, view.messages])
 
-  /** 未决卡清单（待拍板聚合条的数据源）：带按钮/表单节点的 UI 卡，其 callId
-   * 尚无任何动作回传。chart 是提问类，不计入。新在上。 */
+  /** 未决卡清单（待拍板聚合条的数据源）：带按钮/表单节点的 UI 卡，其 callId 尚无任何动作回传。
+   * chart 是提问类，不计入。新在上。 */
   const pendingCards = useMemo(() => {
     const picked = new Set(uiPicks.keys())
     const out: Array<{ callId: string; messageId: string; title?: string; summary: string }> = []
@@ -748,15 +706,13 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
   }, [view.messages, uiPicks])
 
   /**
-   * 提交一条消息，返回是否被接受：composer 依据它决定清不清草稿（false =
-   * 发送被拒——连接断开、附件上传中——文本保留给用户重试）。斜杠命令与
-   * /help 都算"已处理"（草稿清掉）。
+   * 提交一条消息，返回是否被接受：composer 依据它决定清不清草稿（false = 发送被拒——连接断开、附件上传中——文本保留给用户重试）。
+   * 斜杠命令与 /help 都算"已处理"（草稿清掉）。
    */
   const handleSend = useCallback((text: string): boolean => {
     // Slash commands intercept before the ws send path (the same point where
-    // the CLI chat loop intercepts) — they never reach the model. 动态技能
-    // 命令（/技能名）除外：原样进入发送路径——daemon 检测到指名后做隐式
-    // 包装（Master 2026-09-03），气泡与轨迹保持用户输入的原文。
+    // the CLI chat loop intercepts) — they never reach the model.
+    // 动态技能命令（/技能名）除外：原样进入发送路径——daemon 检测到指名后做隐式包装（Master 2026-09-03），气泡与轨迹保持用户输入的原文。
     const parsed = parseSlashInput(text)
     const skillNames = new Set(skillRows.map((r) => r.name))
     if (parsed !== null && !skillNames.has(parsed.command)) {
@@ -778,8 +734,7 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
       })
       return true
     }
-    // 仍有附件在上传：帧上带不了没有 path 的附件，拦下发送（草稿保留，
-    // 通知条说明原因；上传完成的 chip 就位后即可重发）。
+    // 仍有附件在上传：帧上带不了没有 path 的附件，拦下发送（草稿保留，通知条说明原因；上传完成的 chip 就位后即可重发）。
     if (pendingAttachments.some((a) => a.path === undefined)) {
       setNotice("附件上传中，请稍候再发送")
       return false
@@ -795,9 +750,7 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
       setPendingAttachments([])
       // 定向发送立即刷一次面板（组员即将被唤醒）；普通发送交给帧驱动。
       if (teamTarget !== null) refreshTeam()
-      // 一次性 interrupt：这条带 interrupt
-      // 发出后即切回基础处置，三选不停在「中断」档——否则 sticky 到所有客户端，
-      // 后续任何普通消息都会先掐 run（"来一条、断一条"）。
+      // 一次性 interrupt：这条带 interrupt 发出后即切回基础处置，三选不停在「中断」档——否则 sticky 到所有客户端，后续任何普通消息都会先掐 run（"来一条、断一条"）。
       if (disposition === "interrupt") {
         setDisposition(baseDispositionRef.current)
       }
@@ -890,8 +843,8 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
     }
   }, [sessionId])
 
-  /** 停掉一个组员正在运行的轮（成员卡上的「停止」）：run.cancel 打到组员自己的
-   * 会话上。团队运行模型没有级联停止，逐个停是唯一的停止路径。 */
+  /** 停掉一个组员正在运行的轮（成员卡上的「停止」）：run.cancel 打到组员自己的会话上。
+   * 团队运行模型没有级联停止，逐个停是唯一的停止路径。 */
   const handleStopMember = useCallback((memberSessionId: string) => {
     try {
       clientRef.current.send({ type: "run.cancel", sessionId: memberSessionId })
@@ -923,9 +876,8 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
   }, [sessionId, updateView])
 
   /** Session fork：POST 成功上抛新会话；失败（409 忙等）留在本会话进通知条。
-   *  进行中判定走 ref（同步置位、不随渲染刷新）：state 置位前重渲染还没发生，
-   *  闭包里的 forkPending 永远是旧值，挡不住同帧连点。forkPending 只做按钮
-   *  禁用的渲染反馈（spec §6 防重复提交）。 */
+   *  进行中判定走 ref（同步置位、不随渲染刷新）：state 置位前重渲染还没发生，闭包里的 forkPending 永远是旧值，挡不住同帧连点。
+   *  forkPending 只做按钮禁用的渲染反馈（spec §6 防重复提交）。 */
   const forkInFlight = useRef(false)
   const handleFork = useCallback((messageId: string) => {
     if (forkInFlight.current) return
@@ -941,9 +893,7 @@ export function ChatPanel({ sessionId, api, ws, createWs, initialMessages, sessi
       })
   }, [api, sessionId, onForked])
 
-  /** 三选切换：steer/wait 本地立即生效并写会话级覆盖（与 CLI /steer
-   *  同一存储）；interrupt 是一次性——本地选中仅用于这一次发送、不写覆盖，
-   *  发出后由 handleSend 切回基础处置。 */
+  /** 三选切换：steer/wait 本地立即生效并写会话级覆盖（与 CLI /steer 同一存储）；interrupt 是一次性——本地选中仅用于这一次发送、不写覆盖，发出后由 handleSend 切回基础处置。 */
   const handleSetDisposition = useCallback((d: Disposition) => {
     if (d === "interrupt") {
       setDisposition("interrupt")
@@ -1074,8 +1024,8 @@ function toTeamPanel(raw: unknown): TeamPanel | null {
 }
 
 /**
- * 挑出一条审计记录的 UI 字段（CompactionRecordView 轻量镜像）。非对象或
- * 字段不全的行直接丢弃（返回空数组供 flatMap）。
+ * 挑出一条审计记录的 UI 字段（CompactionRecordView 轻量镜像）。
+ * 非对象或字段不全的行直接丢弃（返回空数组供 flatMap）。
  */
 function toCompactionRecordView(entry: unknown): CompactionRecordView[] {
   if (typeof entry !== "object" || entry === null) return []

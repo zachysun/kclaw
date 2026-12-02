@@ -1,7 +1,6 @@
 /**
  * MemorySystem 定时/跟随触发 + 跟随判定 + stop() 句柄释放。
- * 直通方法：triggerInterval/triggerFollow/markIntervalRun/intervalLastRun/
- * scheduleFollowCheck/clearFollowCheck/pendingFollowChecks/lastActivity/stop。
+ * 直通方法：triggerInterval/triggerFollow/markIntervalRun/intervalLastRun/scheduleFollowCheck/clearFollowCheck/pendingFollowChecks/lastActivity/stop。
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs"

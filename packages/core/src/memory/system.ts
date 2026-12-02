@@ -30,9 +30,8 @@ export interface MemoryProjectInfo { id: string; workdir: string; threads: numbe
 export interface CognitionFileInfo { kind: "persona" | "wiki" | "rule"; name: string; path: string; scope: string; updated: string }
 
 /**
- * 调用方窄接口：MemorySystem 的 30 个方法按四拨调用方分面。类不拆、
- * 公共 API 不删改——接口只是每个调用方该看到的方法子集，调用方按面声明依赖，
- * 编译器挡住越界使用（如路由碰触发器、调度器碰管理接口）。
+ * 调用方窄接口：MemorySystem 的 30 个方法按四拨调用方分面。
+ * 类不拆、公共 API 不删改——接口只是每个调用方该看到的方法子集，调用方按面声明依赖，编译器挡住越界使用（如路由碰触发器、调度器碰管理接口）。
  */
 
 /** 检索面：内置钩子（记忆注入 / 系统提示词材料）与 memory_search 工具调用。 */
@@ -116,9 +115,8 @@ interface CogFile { kind: CogKind; name: string; title: string; body: string; sc
 interface ScoredHit { key: string; topic: string; title: string; date: string; text: string; score: number }
 
 /**
- * MemorySystem —— 记忆系统在 server 侧的唯一组装点。组装 L1 情节 pipeline + L2 认知库，
- * 方法面按四拨调用方分面（MemoryQuery / MemoryTriggers / MemoryScheduleBook /
- * MemoryAdmin，卡⑤）；对账（reconcile）与停机（stop）只归 daemon。
+ * MemorySystem —— 记忆系统在 server 侧的唯一组装点。
+ * 组装 L1 情节 pipeline + L2 认知库，方法面按四拨调用方分面（MemoryQuery / MemoryTriggers / MemoryScheduleBook / MemoryAdmin，卡⑤）；对账（reconcile）与停机（stop）只归 daemon。
  */
 export class MemorySystem implements MemoryQuery, MemoryTriggers, MemoryScheduleBook, MemoryAdmin, MemoryDaily {
   readonly #layout: MemoryLayout
@@ -141,8 +139,7 @@ export class MemorySystem implements MemoryQuery, MemoryTriggers, MemorySchedule
     /** 每次触发时解析提取模型用的 llm 与 model（回退主模型）。 */
     resolveLlm: () => { llm: LlmClient; model: string }
     /**
-     * extractModel 命中 provider 条目时解析该条目客户端的钩子（daemon 注入
-     * 签名缓存的 resolver，条目编辑热生效）；默认每调用现建客户端。
+     * extractModel 命中 provider 条目时解析该条目客户端的钩子（daemon 注入签名缓存的 resolver，条目编辑热生效）；默认每调用现建客户端。
      */
     resolveEntryLlm?: (entryKey: string) => LlmClient
     /** embedding 客户端（判定链通过时由组装方构造注入；默认 = 向量路关闭）。 */
@@ -171,9 +168,7 @@ export class MemorySystem implements MemoryQuery, MemoryTriggers, MemorySchedule
       this.#sessions.appendEvent(id, { type: "memory", at: at ?? this.#now().toISOString(), ...rest } as MemoryEvent)
     }
     this.#pipeline = new MemoryPipeline(opts.memoryDir, opts.sessions, {
-      // extractModel 解析链抽成共享 helper（makeExtractLlmResolver）供记忆与
-      // 技能进化两套提取器共用；行为与原内联实现逐字一致（空串回退主模型、
-      // 条目命中走条目端点、其余按裸线上模型名发往主端点）。
+      // extractModel 解析链抽成共享 helper（makeExtractLlmResolver）供记忆与技能进化两套提取器共用；行为与原内联实现逐字一致（空串回退主模型、条目命中走条目端点、其余按裸线上模型名发往主端点）。
       resolveLlm: makeExtractLlmResolver({
         config: this.#config,
         resolveLlm: () => this.#resolveLlm(),
@@ -189,8 +184,7 @@ export class MemorySystem implements MemoryQuery, MemoryTriggers, MemorySchedule
   // ---- 注入与检索（run.ts 调用） ----
 
   /**
-   * L2 常驻注入：scope 过滤（global + 当前项目）+ token budget +
-   * rule>persona>wiki 整文件取舍（装不下整文件跳过并 log，不截断）；空认知/异常返回 ""。
+   * L2 常驻注入：scope 过滤（global + 当前项目）+ token budget + rule>persona>wiki 整文件取舍（装不下整文件跳过并 log，不截断）；空认知/异常返回 ""。
    * 块序：[关于用户] → [项目认知] → [通用规则]。
    */
   cognitionPrompt(workdir: string): string {
@@ -248,8 +242,7 @@ export class MemorySystem implements MemoryQuery, MemoryTriggers, MemorySchedule
   }
 
   /**
-   * 混合打分：FTS 归一化 + 向量余弦（#embed 存在时）融合（0.5/0.5），
-   * 乘时效因子，按分降序取 limit；单边缺失降级，全部不抛出错误。
+   * 混合打分：FTS 归一化 + 向量余弦（#embed 存在时）融合（0.5/0.5），乘时效因子，按分降序取 limit；单边缺失降级，全部不抛出错误。
    */
   async #scoreIndex(idx: VectorIndex, query: string, limit: number, now: Date): Promise<ScoredHit[]> {
     const ftsHits = idx.searchFts(query, FTS_RECALL)
@@ -390,8 +383,7 @@ export class MemorySystem implements MemoryQuery, MemoryTriggers, MemorySchedule
 
   // ---- 定时/跟随触发与跟随判定（scheduler / run.ts 调用） ----
 
-  /** 定时触发（scheduler interval 保底）：无显式归属会话，pipeline 对
-   *  该项目全部会话逐个补增量（每会话各一份标记，谁的增量归谁的批次）。 */
+  /** 定时触发（scheduler interval 保底）：无显式归属会话，pipeline 对该项目全部会话逐个补增量（每会话各一份标记，谁的增量归谁的批次）。 */
   async triggerInterval(workdir: string): Promise<void> {
     await this.#pipeline.runTrigger(workdir, "interval")
   }
@@ -407,18 +399,15 @@ export class MemorySystem implements MemoryQuery, MemoryTriggers, MemorySchedule
   }
 
   /**
-   * 日报调度触发（scheduler 按 daily.hour/intervalDays 触发）：窗 = 自上次
-   * 处理时刻（dailySince）以来的全部会话消息，首窗取当天本地 0 点。生成完成
-   * 或确认窗内无活动才把窗起点推进到本次窗终点——失败不推进，那天的窗内容
-   * 留在窗内，下次定时一并生成，不漏内容。
+   * 日报调度触发（scheduler 按 daily.hour/intervalDays 触发）：窗 = 自上次处理时刻（dailySince）以来的全部会话消息，首窗取当天本地 0 点。
+   * 生成完成或确认窗内无活动才把窗起点推进到本次窗终点——失败不推进，那天的窗内容留在窗内，下次定时一并生成，不漏内容。
    */
   async triggerDaily(workdir: string): Promise<void> {
     const now = this.#now()
     const existing = this.#dailySince(workdir)
     const start = existing ?? localMidnightIso(now)
     if (existing === undefined) {
-      // 首次尝试即锚定窗起点：之后即便本次生成失败，失败当天窗起点之后的
-      // 内容留在窗内，下次定时一并生成，不因无标记而漏内容。
+      // 首次尝试即锚定窗起点：之后即便本次生成失败，失败当天窗起点之后的内容留在窗内，下次定时一并生成，不因无标记而漏内容。
       this.#ledgerForWrite(workdir).setDailySince(start)
     }
     const end = now.toISOString()
@@ -432,8 +421,7 @@ export class MemorySystem implements MemoryQuery, MemoryTriggers, MemorySchedule
 
   /**
    * 记录唯一入口：state.json 的全部读写都走这里，两条通道。
-   * 每次现开现读（WriteLedger 写时整文件原子重写，长命实例会覆盖别人的
-   * 写入）——禁止在调用间缓存实例。
+   * 每次现开现读（WriteLedger 写时整文件原子重写，长命实例会覆盖别人的写入）——禁止在调用间缓存实例。
    */
   /** 写通道：项目目录不存在则创建（写语义）。 */
   #ledgerForWrite(workdir: string): WriteLedger {
@@ -485,8 +473,7 @@ export class MemorySystem implements MemoryQuery, MemoryTriggers, MemorySchedule
   }
 
   /**
-   * 跟随判定挂起检查：run 收尾（任何 stopReason）时经 WriteLedger
-   * 写入 <projectDir>/state.json，daemon 重启后 scheduler 补查。
+   * 跟随判定挂起检查：run 收尾（任何 stopReason）时经 WriteLedger 写入 <projectDir>/state.json，daemon 重启后 scheduler 补查。
    */
   scheduleFollowCheck(sessionId: string, endTurnAt: string): void {
     const meta = this.#sessions.meta(sessionId)
@@ -502,9 +489,7 @@ export class MemorySystem implements MemoryQuery, MemoryTriggers, MemorySchedule
   }
 
   /**
-   * fork 支持（session/fork.ts 经 daemon 调用）：把新会话的 interval/follow
-   * 两条提取进度标记直接播种到 fork 点——其前的历史经源会话已提取过，不播种的
-   * 话首次触发会把整段复制历史再提取一遍。
+   * fork 支持（session/fork.ts 经 daemon 调用）：把新会话的 interval/follow 两条提取进度标记直接播种到 fork 点——其前的历史经源会话已提取过，不播种的话首次触发会把整段复制历史再提取一遍。
    */
   seedWatermarksForFork(workdir: string, sessionId: string, messageId: string): void {
     this.#ledgerForWrite(workdir).advanceAll(sessionId, messageId)
@@ -527,8 +512,7 @@ export class MemorySystem implements MemoryQuery, MemoryTriggers, MemorySchedule
   }
 
   /**
-   * 停机（daemon stop 序列调用）：索引连接的唯一所有者是 pipeline，这里只经
-   * 它统一关闭（不再有第二份连接缓存）。
+   * 停机（daemon stop 序列调用）：索引连接的唯一所有者是 pipeline，这里只经它统一关闭（不再有第二份连接缓存）。
    */
   async stop(): Promise<void> {
     this.#pipeline.close()
@@ -664,10 +648,8 @@ export class MemorySystem implements MemoryQuery, MemoryTriggers, MemorySchedule
   }
 
   /**
-   * 手动重新生成：该日有文件 → 按文件记录的原窗重跑覆盖；该日是今天且无文件 →
-   * 立即按当前窗（窗起点标记至今）生成；其余（历史日期无文件、窗内无消息）抛
-   * DailyRegenerateError，路由按 status 映 404/400。不推进任何标记（调度标记
-   * 归调度路径管），到点时调度仍会按完整窗覆盖一次。
+   * 手动重新生成：该日有文件 → 按文件记录的原窗重跑覆盖；该日是今天且无文件 → 立即按当前窗（窗起点标记至今）生成；其余（历史日期无文件、窗内无消息）抛 DailyRegenerateError，路由按 status 映 404/400。
+   * 不推进任何标记（调度标记归调度路径管），到点时调度仍会按完整窗覆盖一次。
    */
   async regenerateDaily(projectId: string, date: string): Promise<DailyReport> {
     const workdir = this.#layout.workdirOf(projectId)

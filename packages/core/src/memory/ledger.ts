@@ -8,9 +8,7 @@ export interface FollowCheck { sessionId: string; endTurnAt: string }
 export interface SessionWatermarks { interval?: string; follow?: string }
 
 interface LedgerState {
-  /** 每会话各记一份进度：提取范围 = 触发会话自己的增量窗口，
-   *  不做跨会话比较（项目级标记按会话创建序划界会永久漏掉老会话的新消息，
-   *  2026-09-02 改名事故）。 */
+  /** 每会话各记一份进度：提取范围 = 触发会话自己的增量窗口，不做跨会话比较（项目级标记按会话创建序划界会永久漏掉老会话的新消息，2026-09-02 改名事故）。 */
   watermarks: Record<string, SessionWatermarks>
   followChecks: FollowCheck[]
   /** 最近一次定时触发的墙钟时间（ISO；scheduler 判节拍用）。 */
@@ -138,9 +136,8 @@ export class WriteLedger {
   }
 
   /**
-   * 单会话内两个标记谁更靠后：范围选取一律用最靠后的那个，任一触发
-   * 先处理到哪，另一个触发都不再重复提取。标记指向的消息已不存在（被删/截断）时
-   * 按"更旧"处理 —— since 退化为全量（宁可重提取不可漏提取）。
+   * 单会话内两个标记谁更靠后：范围选取一律用最靠后的那个，任一触发先处理到哪，另一个触发都不再重复提取。
+   * 标记指向的消息已不存在（被删/截断）时按"更旧"处理 —— since 退化为全量（宁可重提取不可漏提取）。
    */
   static later(messages: Array<{ id: string }>, a?: string, b?: string): string | undefined {
     if (a === undefined) return b

@@ -41,9 +41,8 @@ export function estimateContextTokens(active: Message[], extraText?: string, ove
   let anchorIdx = -1
   for (let i = active.length - 1; i >= 0; i--) {
     const m = active[i]!
-    // usage 为 0 的 assistant 是被中断的流（无 message_done）——当锚点会把
-    // 估算砍到近零，偏小是危险方向（阈值线晚触发）。跳过它找更早的真实
-    // 请求；找不到则走无锚点路径。
+    // usage 为 0 的 assistant 是被中断的流（无 message_done）——当锚点会把估算砍到近零，偏小是危险方向（阈值线晚触发）。
+    // 跳过它找更早的真实请求；找不到则走无锚点路径。
     if (m.role === "assistant" && (m as AssistantMessage).usage.inputTokens > 0) { anchorIdx = i; break }
   }
   // anchorIdx only ever points at an assistant message, and assistant
@@ -89,14 +88,10 @@ export interface CompactionRecord {
   messages: number
   segmentSummary: string
   top: string
-  /** 压缩前活跃段上下文 token：锚定最后一次真实请求的 inputTokens（含
-   *  system/工具定义），锚点后消息逐条估算。会话尚无任何回复时无锚点，
-   *  固定开销按调用方传入的估算计（空闲手动压缩传系统提示词基线估算，
-   *  不含工具 schema；会话从未运行过则两端口径一同缺失）。 */
+  /** 压缩前活跃段上下文 token：锚定最后一次真实请求的 inputTokens（含 system/工具定义），锚点后消息逐条估算。
+   * 会话尚无任何回复时无锚点，固定开销按调用方传入的估算计（空闲手动压缩传系统提示词基线估算，不含工具 schema；会话从未运行过则两端口径一同缺失）。 */
   tokensBefore?: number
-  /** 压缩后等效上下文 token：保留尾逐条估算 + system/工具定义开销估算 +
-   *  总摘要 token（优先生成调用的真实 outputTokens，缺失回退文本估算）+
-   *  注入模板常量。 */
+  /** 压缩后等效上下文 token：保留尾逐条估算 + system/工具定义开销估算 + 总摘要 token（优先生成调用的真实 outputTokens，缺失回退文本估算）+ 注入模板常量。 */
   tokensAfter?: number
 }
 
@@ -129,12 +124,9 @@ export function chooseBoundary(
 }
 
 /**
- * 超限急救的强制分界：budget细判在锚点缺失时不可信——急救通常发生
- * 在压缩后的首请求或单轮工具输出暴涨时，active 里可能没有 assistant 锚点，
- * system 与工具定义的固定开销全漏计，估算会明显偏低，chooseBoundary 据此可能
- * 找不到边界。急救不看budget，直接退守最小可行上下文：只保留最近一轮用户轮次
- * （最后一条 user 消息及其之后的整轮），更早的全部压掉。返回 keepFrom；整个
- * active 只有一轮（无早于最后一条 user 消息的内容）时返回 undefined。
+ * 超限急救的强制分界：budget细判在锚点缺失时不可信——急救通常发生在压缩后的首请求或单轮工具输出暴涨时，active 里可能没有 assistant 锚点，system 与工具定义的固定开销全漏计，估算会明显偏低，chooseBoundary 据此可能找不到边界。
+ * 急救不看budget，直接退守最小可行上下文：只保留最近一轮用户轮次（最后一条 user 消息及其之后的整轮），更早的全部压掉。
+ * 返回 keepFrom；整个 active 只有一轮（无早于最后一条 user 消息的内容）时返回 undefined。
  */
 export function emergencyBoundary(active: Message[]): number | undefined {
   for (let i = active.length - 1; i >= 0; i--) {

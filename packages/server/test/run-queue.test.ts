@@ -1,8 +1,5 @@
 /**
- * RunManager 显式队列语义测试：空闲直发、
- * wait FIFO 与预分配消息 id、queue.jsonl 镜像、上限拒绝、enqueue 兼容、
- * cancel 语义收紧（仅中止活动 run）、interrupt 插队不吞消息、出队失败自愈
- * （条目退回重试不无声消失）与条目级失败可见性（queue_entry_failed）。
+ * RunManager 显式队列语义测试：空闲直发、wait FIFO 与预分配消息 id、queue.jsonl 镜像、上限拒绝、enqueue 兼容、cancel 语义收紧（仅中止活动 run）、interrupt 插队不吞消息、出队失败自愈（条目退回重试不无声消失）与条目级失败可见性（queue_entry_failed）。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -98,8 +95,7 @@ describe("submit / driver", () => {
 
   it("queue cap 10 rejects with the fixed error message", async () => {
     const meta = sessions.create("t", undefined, "/w")
-    // 收集全部 outcome 并在断言后排空：测试结束时不得有仍在写的 run，
-    // 否则与 afterEach 的 rmSync 竞争（updateMeta 抛出错误 → 驱动循环未处理拒绝）。
+    // 收集全部 outcome 并在断言后排空：测试结束时不得有仍在写的 run，否则与 afterEach 的 rmSync 竞争（updateMeta 抛出错误 → 驱动循环未处理拒绝）。
     const outcomes: Promise<RunOutcome>[] = []
     outcomes.push(manager.submit(meta.id, { userText: "first", trigger: "user" }).outcome)
     for (let i = 0; i < 10; i++) {
@@ -131,8 +127,7 @@ describe("submit / driver", () => {
 
   it("interrupt aborts the active run and jumps the queue head", async () => {
     const meta = sessions.create("t", undefined, "/w")
-    // endTurnLlm 在微任务级执行完毕，10ms 内 first 早已结束——按用例前提
-    // "first 已在执行"，这里换用门控客户端把 first 阻塞在第一次调用上。
+    // endTurnLlm 在微任务级执行完毕，10ms 内 first 早已结束——按用例前提"first 已在执行"，这里换用门控客户端把 first 阻塞在第一次调用上。
     let release!: () => void
     const gate = new Promise<void>((r) => { release = r })
     let calls = 0
@@ -163,11 +158,8 @@ describe("submit / driver", () => {
   })
 
   it("driver survives a dequeue-phase persist crash: node rejects, entry returns to the queue (no silent drop), no zombie", async () => {
-    // #drive 的出队阶段（#demoteSteer / 出队后的 #persistQueue）在 try 之外：
-    // meta.json 写盘炸掉（会话被删、盘满）时，不允许会话永久停转（僵尸驱动器）
-    // 也不允许循环 promise 裸拒绝。手头 node 以错误落定并塞回队首——persist 抛出错误
-    // 意味着 queue.jsonl 也没写成，塞回后内存与盘上重新一致；此后任何一次成功的
-    // 持久化都不得把崩溃条目从 queue.jsonl 无声抹掉，条目由重启的驱动器重试执行。
+    // #drive 的出队阶段（#demoteSteer / 出队后的 #persistQueue）在 try 之外：meta.json 写盘炸掉（会话被删、盘满）时，不允许会话永久停转（僵尸驱动器）也不允许循环 promise 裸拒绝。
+    // 手头 node 以错误落定并塞回队首——persist 抛出错误意味着 queue.jsonl 也没写成，塞回后内存与盘上重新一致；此后任何一次成功的持久化都不得把崩溃条目从 queue.jsonl 无声抹掉，条目由重启的驱动器重试执行。
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {}) // 崩溃日志静音
     const rejections: unknown[] = []
     const onRejection = (err: unknown): void => { rejections.push(err) }
@@ -201,8 +193,7 @@ describe("submit / driver", () => {
       // 崩溃后 queue.jsonl 仍含崩溃条目（persist 没写成，盘上未动）
       expect(sessions.readQueue(meta.id).map((e) => e.text)).toEqual(["w1", "w2"])
 
-      // 恢复 replaceQueue，下一次 submit 重新启动：驱动器同步首拍立即重新出队 w1
-      // 重试（这次 persist 成功）——崩溃条目被"重试处理"而不是被无声抹掉
+      // 恢复 replaceQueue，下一次 submit 重新启动：驱动器同步首拍立即重新出队 w1 重试（这次 persist 成功）——崩溃条目被"重试处理"而不是被无声抹掉
       sessions.replaceQueue = originalReplace
       const w3 = manager.submit(meta.id, { userText: "w3", trigger: "user", disposition: "wait" })
       expect(sessions.readQueue(meta.id).map((e) => e.text)).toEqual(["w2", "w3"]) // w1 已重新出队重试
@@ -224,9 +215,7 @@ describe("submit / driver", () => {
   })
 
   it("execution failure of a dequeued entry (bad attachment) emits queue_entry_failed visibility", async () => {
-    // 同族统一（fix A ③）：降级/排队的坏附件条目在 #execute 组装段同步抛出，
-    // 走 node.reject——循环自己的 run.failed 接不住，补发条目级失败事件；
-    // 驱动器不停转，后续队列照常消化。
+    // 同族统一（fix A ③）：降级/排队的坏附件条目在 #execute 组装段同步抛出，走 node.reject——循环自己的 run.failed 接不住，补发条目级失败事件；驱动器不停转，后续队列照常消化。
     const meta = sessions.create("t", undefined, "/w")
     const events: Array<{ type: string; runId?: string; payload: { messageId?: string; error?: { code?: string; message?: string } } }> = []
     bus.subscribe(meta.id, { send: (d: string) => { const e = JSON.parse(d); if (e.sessionId === meta.id) events.push(e) } })
@@ -305,8 +294,8 @@ describe("wake budget (#44)", () => {
   })
 
   it("draining a steer injection resets the budget", async () => {
-    // 护栏：#drainSteer 是两个清零点之一（用户补充到达模型）。计数在活动 run
-    // 存续期间被机器报告填满后，steer 注入边界清零，新的投递重新被接受。
+    // 护栏：#drainSteer 是两个清零点之一（用户补充到达模型）。
+    // 计数在活动 run 存续期间被机器报告填满后，steer 注入边界清零，新的投递重新被接受。
     const gate = makeGate()
     const mgr = managerWith({ llm: gateLlm(gate, true), tools: new Map([["gate", gateTool(gate)]]) })
     const meta = sessions.create("主线")
@@ -469,8 +458,7 @@ describe("steer", () => {
     await secondStarted // llm.started #2 与 stream 停门之间无 await：此后提交必落在门后
     const s1 = mgr.submit(meta.id, { userText: "s1", trigger: "user", disposition: "steer" })
     const s2 = mgr.submit(meta.id, { userText: "s2", trigger: "user", disposition: "steer" })
-    // run 在 abort 处结束、从未取走缓冲：结算后 #demoteSteer 是 s1/s2 的唯一执行
-    // 通道——按原顺序降级并入队尾执行，而非边界注入（无 steered 事件）
+    // run 在 abort 处结束、从未取走缓冲：结算后 #demoteSteer 是 s1/s2 的唯一执行通道——按原顺序降级并入队尾执行，而非边界注入（无 steered 事件）
     mgr.cancel(meta.id)
     gate.releaseLlm() // 丢弃的 call-2 生成器与降级 run 的流都等这扇门
     expect((await run.outcome).stopReason).toBe("aborted")
@@ -515,9 +503,7 @@ describe("queueCancel", () => {
     gate.releaseLlm()
     await run.outcome
     expect(sessions.readMessages(meta.id).some((m) => m.id === s.messageId)).toBe(false) // 注入前撤回：不进 JSONL
-    // 已注入场景：前半段已耗尽脚本客户端的调用计数（第 3 次调用直接 end_turn、
-    // 不再有工具批次，边界 drain 无从发生），换一套新门闩让 run2 真正走一轮
-    // 工具批次，drain 才会取走 s2 并登记 #injectedIds（登记随实例，须同一 mgr 应答）。
+    // 已注入场景：前半段已耗尽脚本客户端的调用计数（第 3 次调用直接 end_turn、不再有工具批次，边界 drain 无从发生），换一套新门闩让 run2 真正走一轮工具批次，drain 才会取走 s2 并登记 #injectedIds（登记随实例，须同一 mgr 应答）。
     const gate2 = makeGate()
     mgr = managerWith({ llm: gateLlm(gate2, true), tools: new Map([["gate", gateTool(gate2)]]) })
     const run2 = mgr.submit(meta.id, { userText: "start2", trigger: "user" })

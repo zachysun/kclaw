@@ -1,7 +1,6 @@
 /**
- * 时间戳格式化收敛测试：usage/format.ts 是全站唯一的 ISO/epoch → 本地短
- * 格式实现（此前五份副本分散在各视图）。所有断言用本地 Date 算术构造输入
- * （时区无关），`now` 走注入参数固定，不依赖真实时钟（午夜竞态归零）。
+ * 时间戳格式化收敛测试：usage/format.ts 是全站唯一的 ISO/epoch → 本地短格式实现（此前五份副本分散在各视图）。
+ * 所有断言用本地 Date 算术构造输入（时区无关），`now` 走注入参数固定，不依赖真实时钟（午夜竞态归零）。
  */
 import { describe, expect, it } from "vitest"
 import { formatCompactStamp, formatStamp } from "../../src/usage/format.js"

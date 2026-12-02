@@ -213,8 +213,7 @@ describe("DynamicArea (ink)", () => {
     await settle()
     expect(instance.lastFrame()).toContain("已排队 2 条")
     store.show({ kind: "left-queue", messageIds: ["m1", "m2"] })
-    // DynamicArea 收的是渲染时的快照 prop，与真实应用里 ChatApp 重渲染
-    // 传新 state 不同——直接渲染时手动喂新快照。
+    // DynamicArea 收的是渲染时的快照 prop，与真实应用里 ChatApp 重渲染传新 state 不同——直接渲染时手动喂新快照。
     instance.rerender(createElement(DynamicArea, { state: store.getState() }))
     await settle()
     expect(instance.lastFrame()).not.toContain("已排队")
@@ -249,8 +248,7 @@ describe("QuestionCard multiselect (ink)", () => {
       onResolve: (a) => answers.push(a),
     }))
     await settle()
-    // 逐键等一帧：连发会全部命中同一渲染的旧闭包（真实终端的按键间隔
-    // 足够 React 落一帧，测试也按这个节奏喂）。
+    // 逐键等一帧：连发会全部命中同一渲染的旧闭包（真实终端的按键间隔足够 React 落一帧，测试也按这个节奏喂）。
     instance.stdin.write(" ")
     await settle()
     instance.stdin.write(DOWN)
@@ -293,8 +291,7 @@ describe("ChatApp card exclusivity (ink)", () => {
     const choicePromise = store.choose("选择会话", [{ value: "alpha", label: "CHOICE_ALPHA" }])
     const instance = render(createElement(ChatApp, { store, controller: makeController() }))
     await settle()
-    // ink 把按键广播给所有激活的 useInput：同时挂起两张卡会一次回车双重
-    // 裁决，所以同一帧只允许出现一张。
+    // ink 把按键广播给所有激活的 useInput：同时挂起两张卡会一次回车双重裁决，所以同一帧只允许出现一张。
     let frame = instance.lastFrame() ?? ""
     expect(frame).toContain("允许（仅本次）")
     expect(frame).not.toContain("CHOICE_ALPHA")

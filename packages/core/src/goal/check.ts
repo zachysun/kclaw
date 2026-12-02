@@ -1,14 +1,8 @@
 /**
- * /goal 一轮检查的决策芯（issue #47）：门与判定器产物 → 下一步动作，纯
- * 函数。九条停止条件、熔断判定、wind-down（budget超限补一轮收尾）与续轮
- * 注入文本的组装都在这里；调用方（packages/server/src/goal-loop.ts）负责
- * 副作用——执行验收命令、调判定器、写审计与用量、按决策入队或停止（ADR-0003
- * 的"门先行、失败短路判定器"不变量由此处的调用次序编码：门失败时
- * judged 为 undefined）。
+ * /goal 一轮检查的决策芯（issue #47）：门与判定器产物 → 下一步动作，纯函数。
+ * 九条停止条件、熔断判定、wind-down（budget超限补一轮收尾）与续轮注入文本的组装都在这里；调用方（packages/server/src/goal-loop.ts）负责副作用——执行验收命令、调判定器、写审计与用量、按决策入队或停止（ADR-0003 的"门先行、失败短路判定器"不变量由此处的调用次序编码：门失败时 judged 为 undefined）。
  *
- * 决策携带更新后的派生计数（loop）：除 gate-exhausted 外，停止前都先有
- * 一次计数写回（refreshFirst——调用方按它决定先写 goal.set(state) 的计数
- * 刷新还是直接停），与 met/impossible 终态写回共用同一份计数。
+ * 决策携带更新后的派生计数（loop）：除 gate-exhausted 外，停止前都先有一次计数写回（refreshFirst——调用方按它决定先写 goal.set(state) 的计数刷新还是直接停），与 met/impossible 终态写回共用同一份计数。
  */
 import type { JudgeGoalOutput } from "./judge.js"
 import { noProgressMarked } from "./contract.js"
@@ -58,9 +52,7 @@ export type GoalRoundDecision =
   | { kind: "continue"; loop: DerivedLoop; injection: string; enqueueRound: number; judge?: GoalJudgeResult }
 
 /**
- * 续轮前的公共检查（budget/轮数上限）：budget超限 → 标记收尾轮并入队
- * wrap-up（调用方置 windDownPending）；连续轮数达上限 → round-limit
- * 停止；否则 undefined 继续正常入队。
+ * 续轮前的公共检查（budget/轮数上限）：budget超限 → 标记收尾轮并入队 wrap-up（调用方置 windDownPending）；连续轮数达上限 → round-limit 停止；否则 undefined 继续正常入队。
  */
 function continueGate(
   goal: GoalSnapshot,
@@ -85,8 +77,7 @@ function continueGate(
 }
 
 /**
- * 一轮检查的裁决（门与判定器之后）。输入门产物、判定器输出（门失败
- * 短路时 undefined）与进程内收尾轮标记；输出更新后的计数与下一步动作。
+ * 一轮检查的裁决（门与判定器之后）。输入门产物、判定器输出（门失败短路时 undefined）与进程内收尾轮标记；输出更新后的计数与下一步动作。
  */
 export function decideGoalRound(input: {
   goal: GoalSnapshot

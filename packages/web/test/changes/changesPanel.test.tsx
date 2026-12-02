@@ -1,8 +1,7 @@
 /**
  * ChangesPanel — 改动抽屉测试。照 skillsView.test.tsx 的 fake-api 模式：
- * vi.fn 的 ApiClient，get 按路径返回裸数据。覆盖胶囊显隐、抽屉展开、
- * 清单/详情两栏、当前全文三种落点（ok / 已删 404 / 二进制）、改动历史的
- * fs_edit diff 与 fs_write 折叠、工具卡跳转信号（focus）直接定位。
+ * vi.fn 的 ApiClient，get 按路径返回裸数据。
+ * 覆盖胶囊显隐、抽屉展开、清单/详情两栏、当前全文三种落点（ok / 已删 404 / 二进制）、改动历史的 fs_edit diff 与 fs_write 折叠、工具卡跳转信号（focus）直接定位。
  */
 import { describe, it, expect, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"

@@ -11,8 +11,8 @@ const tc = (name: string, args: unknown): ToolCallBlock => ({
 
 const CFG = { allow: ["bash:git status", "bash:git diff*"], deny: ["bash:sudo*", "fs_write:~/.ssh/**"], confirmTimeoutMs: 1000, sessionGrants: true }
 
-// 内置工具的注册事实表（等价于 run-assembly 的现场派生：工具名 + risk + schema
-// 参数字段名）。测试用它构造 gate，使工具按"已注册"的处理方式参与裁决。
+// 内置工具的注册事实表（等价于 run-assembly 的现场派生：工具名 + risk + schema 参数字段名）。
+// 测试用它构造 gate，使工具按"已注册"的处理方式参与裁决。
 const F = (risk: "safe" | "sensitive", ...argFields: string[]) => ({ risk, argFields })
 const BUILTIN_FACTS = new Map([
   ["bash", F("sensitive", "command")],
@@ -181,8 +181,7 @@ describe("ConfigPermissionGate", () => {
     expect(d).toMatchObject({ type: "deny" })
   })
   it("fs_write deny cannot be bypassed by spelling the same path differently", async () => {
-    // workspace == homedir: ".ssh/x"、绝对路径和 "~/./.ssh/x" 都指向被
-    // fs_write:~/.ssh/** 拒绝的同一个文件，规则必须对每种形态都命中。
+    // workspace == homedir: ".ssh/x"、绝对路径和 "~/./.ssh/x" 都指向被 fs_write:~/.ssh/** 拒绝的同一个文件，规则必须对每种形态都命中。
     const g = new ConfigPermissionGate(CFG, { toolFacts: BUILTIN_FACTS, safeTools: new Set(), workspace: homedir() })
     for (const p of ["~/.ssh/authorized_keys", ".ssh/authorized_keys", join(homedir(), ".ssh", "authorized_keys"), "~/./.ssh/authorized_keys"]) {
       const d = await g.check(tc("fs_write", { path: p, content: "x" }))
@@ -395,8 +394,7 @@ describe("bash command normalization", () => {
     expect(normalizeCommand("")).toBe("")
   })
   it("deny variants that only differ by spacing, command path or flag shape hit the blacklist", async () => {
-    // 旗标重排与聚合旗标（原盲区）由 token 集合覆盖：deny 双路匹配
-    // （legacy 字符串 glob OR token cover）。
+    // 旗标重排与聚合旗标（原盲区）由 token 集合覆盖：deny 双路匹配（legacy 字符串 glob OR token cover）。
     const g = new ConfigPermissionGate(
       { allow: [], deny: ["bash:sudo*", "bash:rm -rf*"], confirmTimeoutMs: 1000, sessionGrants: true },
       { toolFacts: BUILTIN_FACTS, safeTools: new Set() },
@@ -487,8 +485,7 @@ describe("bash concatenation handling", () => {
     expect(d.type).toBe("confirm")
   })
   it("token matching never widens allow/decided/grants (fail-open guard)", async () => {
-    // token 集合覆盖是 deny 专属：allow 只走 legacy 字符串路径，旗标换序的
-    // 命令不吃白名单（宁可多确认一次，不可自动放行用户没批过的形态）。
+    // token 集合覆盖是 deny 专属：allow 只走 legacy 字符串路径，旗标换序的命令不吃白名单（宁可多确认一次，不可自动放行用户没批过的形态）。
     const g = new ConfigPermissionGate(
       { allow: ["bash:docker run --rm*"], deny: [], confirmTimeoutMs: 1000, sessionGrants: true },
       { toolFacts: BUILTIN_FACTS, safeTools: new Set() },

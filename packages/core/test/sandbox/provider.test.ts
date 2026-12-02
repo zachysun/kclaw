@@ -74,9 +74,7 @@ describe("seatbeltProfile", () => {
       expect(denyIdx).toBeGreaterThan(-1)
       expect(denyIdx).toBeLessThan(broad)
     }
-    // Seatbelt 的 deny 优先于 allow（实测），遮蔽父目录救不回子路径——
-    // profile 因此不生成任何 workspace 放行行，约束由调用方保证：
-    // 遮蔽目录不得包含 workspace（评测遮蔽题库根与 home 里的敏感文件）
+    // Seatbelt 的 deny 优先于 allow（实测），遮蔽父目录救不回子路径——profile 因此不生成任何 workspace 放行行，约束由调用方保证：遮蔽目录不得包含 workspace（评测遮蔽题库根与 home 里的敏感文件）
     expect(p).not.toContain('allow file-read* (subpath')
     // 不给 maskRead 时不应出现遮蔽 deny（零行为变化）
     const plain = seatbeltProfile({ workspace: "/w", home: "/h", writeRoots: [], tmpDirs: [] })
@@ -272,8 +270,7 @@ describe("macOS seatbelt smoke", { skip: !isMac }, () => {
   })
 
   it("maskReadPaths: 题库目录与敏感文件读不到，workspace 不在遮蔽之下照常读写（评测布局）", async () => {
-    // 评测布局：workspace 与敏感文件同在评测 home 下，但只遮蔽文件——
-    // 遮蔽目录不得包含 workspace（Seatbelt 的 deny 优先于 allow）
+    // 评测布局：workspace 与敏感文件同在评测 home 下，但只遮蔽文件——遮蔽目录不得包含 workspace（Seatbelt 的 deny 优先于 allow）
     const home = fakeHome()
     const evalHome = mkdtempSync(join(tmpdir(), "kclaw-eval-mask-"))
     const repo = mkdtempSync(join(tmpdir(), "kclaw-eval-repo-"))

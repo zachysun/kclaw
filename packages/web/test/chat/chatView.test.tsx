@@ -238,8 +238,7 @@ describe("ChatView slash suggestions", () => {
     type(h.input(), "第一行")
     pressKey(h.input(), "Enter", { shift: true })
     expect(h.onSend).toHaveBeenCalledTimes(1) // Shift+Enter 只换行不发送
-    // value setter 后组件受控值由 React 管理：换行体现在 draft 上，
-    // 这里用原生 value 断言 keydown 未被 preventDefault（textarea 默认行为）
+    // value setter 后组件受控值由 React 管理：换行体现在 draft 上，这里用原生 value 断言 keydown 未被 preventDefault（textarea 默认行为）
     h.unmount()
   })
 
@@ -826,8 +825,7 @@ describe("ChatView pending bar", () => {
     const strip = h.container.querySelector('[data-testid="pending-bar"]')
     expect(strip).not.toBeNull()
     expect(strip?.textContent).toContain("待你拍板 · 1 项")
-    // 点击条目：滚动目标由 data-ui-callid 反查，命中的卡短暂加 ui-flash
-    // （1200ms 后由真定时器移除，测试不等它）。
+    // 点击条目：滚动目标由 data-ui-callid 反查，命中的卡短暂加 ui-flash（1200ms 后由真定时器移除，测试不等它）。
     act(() => {
       ;(h.container.querySelector('[data-testid="pending-item"]') as HTMLButtonElement).click()
     })

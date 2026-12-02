@@ -11,8 +11,7 @@ import type { AgentEvent } from "../../src/protocol/events.js"
 import { estimateSpanTokens, estimateTokens } from "../../src/session/compaction.js"
 import { SUMMARY_WRAPPER_TOKENS } from "../../src/agent/context.js"
 
-// 压缩的结构化 spill 指针：摘要器 mock 不回显任何路径，但段摘要与总摘要必须
-// 携带 locator 行——指针由代码保证，不依赖提示词纪律。
+// 压缩的结构化 spill 指针：摘要器 mock 不回显任何路径，但段摘要与总摘要必须携带 locator 行——指针由代码保证，不依赖提示词纪律。
 
 const LOCATOR_A = "[完整输出已存盘: /tmp/kclaw-spill/aaa-bash.txt；需要更多内容时用 fs_read 读取该文件]"
 const LOCATOR_B = "[完整输出已存盘: /tmp/kclaw-spill/bbb-web.txt；需要更多内容时用 fs_read 读取该文件]"
@@ -39,8 +38,7 @@ function stubSummarizer(calls: LlmRequest[]): LlmClient {
 }
 
 function historyWithSpill(sessionId: string) {
-  // 两轮结构：第一轮的两个工具输出（带 spill locator）要落在被压缩的最旧
-  // 前缀里，后面跟着一条大文本 assistant 消息把估算顶过黄线。
+  // 两轮结构：第一轮的两个工具输出（带 spill locator）要落在被压缩的最旧前缀里，后面跟着一条大文本 assistant 消息把估算顶过黄线。
   const u0 = newMessage(sessionId, "user", [{ id: "b-u0", type: "text", text: "先执行构建再看页面" }])
   const a1 = newAssistantMessage(sessionId, "m1", [
     { id: "b-c1", type: "tool_call", callId: "call_1", name: "bash", args: {}, argsJson: '{"command":"pnpm build"}' },
@@ -81,8 +79,7 @@ describe("Compactor 结构化 spill 指针", () => {
       expect(record.top).toContain(LOCATOR_B)
       // 每条 locator 恰好一份（不因段摘要+归并链路重复）
       expect(record.top.split(LOCATOR_A).length - 1).toBe(1)
-      // 摘要器 mock 的输出不含任何路径（固定五栏正文）——摘要里的 locator
-      // 行完全来自结构化追加，不依赖提示词纪律
+      // 摘要器 mock 的输出不含任何路径（固定五栏正文）——摘要里的 locator 行完全来自结构化追加，不依赖提示词纪律
       for (const c of calls) {
         expect(c.messages.length).toBeGreaterThan(0)
       }
@@ -225,9 +222,7 @@ describe("Compactor 段摘要前缀复用（R6）", () => {
 })
 
 describe("Compactor 实现档（single）", () => {
-  /** 全量约 1100 token 的短历史：预算 2000 下低于黄线（0.8×2000=1600）、
-   *  高于 single 触发线（0.5×2000=1000）；最后一条 user 消息自带足量文本，
-   *  让 chooseBoundary 的保留窗能落在它身上（起点索引 > 0 的 user 消息）。 */
+  /** 全量约 1100 token 的短历史：预算 2000 下低于黄线（0.8×2000=1600）、高于 single 触发线（0.5×2000=1000）；最后一条 user 消息自带足量文本，让 chooseBoundary 的保留窗能落在它身上（起点索引 > 0 的 user 消息）。 */
   function midHistory(sessionId: string) {
     const u0 = newMessage(sessionId, "user", [{ id: "b-u0", type: "text", text: "早期的很长话题。".repeat(60) }])
     const a1 = newAssistantMessage(sessionId, "m1", [{ id: "b-t1", type: "text", text: "回答正文。".repeat(60) }])

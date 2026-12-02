@@ -416,8 +416,7 @@ describe("compaction state", () => {
   })
 
   it("v3 wire shape: started carries phase, completed carries phase/result (typed, not cast)", () => {
-    // 直接以 AgentEvent 类型内联构造（不经 ev 的 cast）：payload 形状错了就编
-    // 译不过——这是协议适配的编译期守护。
+    // 直接以 AgentEvent 类型内联构造（不经 ev 的 cast）：payload 形状错了就编译不过——这是协议适配的编译期守护。
     const started = (phase: CompactionPhase): AgentEvent => ({
       id: "e0", ts: "t", sessionId: "s1", type: "compaction.started", payload: { phase },
     })
@@ -430,8 +429,7 @@ describe("compaction state", () => {
   })
 
   it("completed is always delivered: ANY result (ok/failed/cancelled) clears compacting", () => {
-    // v3 协议：started 后 completed 必达——失败/被取消的压缩同样有配对的
-    // completed，所以任意 result 都清 compacting，不能只认 ok。
+    // v3 协议：started 后 completed 必达——失败/被取消的压缩同样有配对的 completed，所以任意 result 都清 compacting，不能只认 ok。
     const finish = (result: "ok" | "failed" | "cancelled") =>
       ev("compaction.completed", { segments: 2, kept: 3, phase: "in-run", result })
     for (const result of ["ok", "failed", "cancelled"] as const) {
@@ -526,8 +524,7 @@ describe("queue reducer", () => {
   })
 
   it("appendPendingQueueRow: a busy-session send starts as a local row, never a bubble", () => {
-    // Master 2026-08-30 第二轮：忙会话（running/compacting）发送的消息从第一
-    // 帧起就不进消息流——乐观回显搬到列表行（local- 前缀待确认 id）。
+    // Master 2026-08-30 第二轮：忙会话（running/compacting）发送的消息从第一帧起就不进消息流——乐观回显搬到列表行（local- 前缀待确认 id）。
     let s = appendPendingQueueRow(base(), "排队消息", "wait")
     expect(s.messages).toHaveLength(0)
     expect(s.queue).toHaveLength(1)
@@ -576,16 +573,14 @@ describe("queue reducer", () => {
   })
 
   it("mergeQueue drops an unconfirmed local row (resync is authoritative)", () => {
-    // 重连快照整体替换：本地未确认行被服务端真相取代——消息送达则服务端行
-    // 重现（服务器 id），没送达则行消失（用户需重发），不残留无对应消息的行。
+    // 重连快照整体替换：本地未确认行被服务端真相取代——消息送达则服务端行重现（服务器 id），没送达则行消失（用户需重发），不残留无对应消息的行。
     let s = appendPendingQueueRow(base(), "断线前发送", "wait")
     s = mergeQueue(s, [{ messageId: "srv_1", disposition: "wait", text: "断线前发送" }])
     expect(s.queue).toEqual([{ messageId: "srv_1", disposition: "wait", text: "断线前发送" }])
   })
 
   it("message.queued moves the optimistic bubble into a queue row (idle→busy race bubble)", () => {
-    // 空闲瞬间直发渲染了乐观气泡、run 随即开始：入队确认时气泡收走（文本带
-    // 走），列表行是排队的唯一视图。
+    // 空闲瞬间直发渲染了乐观气泡、run 随即开始：入队确认时气泡收走（文本带走），列表行是排队的唯一视图。
     let s = appendOptimisticUser(base(), "排队消息")
     s = applyEvent(s, ev("message.queued", { messageId: "msg_9", disposition: "wait", position: 0 }))
     expect(s.queue).toEqual([{ messageId: "msg_9", disposition: "wait", text: "排队消息" }])
@@ -638,8 +633,8 @@ describe("queue reducer", () => {
   })
 
   it("adoptQueuedId is a no-op for an already-tracked id (must not steal the NEXT bubble)", () => {
-    // 常见序是 message.queued 先于 ack：气泡已被收走、行已存在。此时 ack 若
-    // 盲目把"最早的 local- 气泡"改名，会偷走用户随后新发的那条。
+    // 常见序是 message.queued 先于 ack：气泡已被收走、行已存在。
+    // 此时 ack 若盲目把"最早的 local- 气泡"改名，会偷走用户随后新发的那条。
     let s = appendOptimisticUser(base(), "已入队的那条")
     s = applyEvent(s, ev("message.queued", { messageId: "msg_a", disposition: "wait" }))
     s = appendOptimisticUser(s, "新来的")
@@ -659,9 +654,8 @@ describe("queue reducer", () => {
   })
 
   it("message.queued for an already-tracked id skips adoption (no row-text steal, no double)", () => {
-    // 恢复重播恰逢进行中乐观气泡：queue 已含 msg_x（行文本"旧排队"），再收一条
-    // message.queued{msg_x}。必须先查重——否则最早的 pending local- 气泡（"新来
-    // 的"）会被收走、行文本被张冠李戴。
+    // 恢复重播恰逢进行中乐观气泡：queue 已含 msg_x（行文本"旧排队"），再收一条 message.queued{msg_x}。
+    // 必须先查重——否则最早的 pending local- 气泡（"新来的"）会被收走、行文本被张冠李戴。
     let s = appendOptimisticUser(base(), "旧排队")
     s = applyEvent(s, ev("message.queued", { messageId: "msg_x", disposition: "steer" }))
     s = appendOptimisticUser(s, "新来的")

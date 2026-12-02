@@ -1,10 +1,9 @@
 /**
- * MemoryView — 记忆管理页：全局记忆常驻（左栏顶部，persona/wiki/rule
- * 文件列表 → 查看/编辑/删除），项目记忆按需选择查看（项目清单 → 点开项目取主题线）。
+ * MemoryView — 记忆管理页：全局记忆常驻（左栏顶部，persona/wiki/rule 文件列表 → 查看/编辑/删除），项目记忆按需选择查看（项目清单 → 点开项目取主题线）。
  * 不存在会话级记忆——会话只是通过 memory_search 检索记忆，不是记忆的归属维度。
- * 右侧整文件编辑器（保存 PATCH / 删除 DELETE）。写入通知由 ChatPanel 的 notice +
- * 跳转按钮承接，不在本组件内重复。纯 REST 拉取 + 本地筛选；服务端 503（记忆未组装）
- * 时相应 GET 走 catch → notice 提示。
+ * 右侧整文件编辑器（保存 PATCH / 删除 DELETE）。
+ * 写入通知由 ChatPanel 的 notice + 跳转按钮承接，不在本组件内重复。
+ * 纯 REST 拉取 + 本地筛选；服务端 503（记忆未组装）时相应 GET 走 catch → notice 提示。
  */
 import { Fragment, useCallback, useEffect, useState } from "react"
 import type { ApiClient } from "../api.js"
@@ -22,8 +21,7 @@ export function MemoryView({ api, notice, openTarget, onOpenConsumed }: {
   openTarget?: MemoryWrittenInfo | null
   onOpenConsumed?: () => void
 }) {
-  // notice 由 App 的 useToasts 提供，引用跨渲染稳定（空依赖 useCallback），
-  // 直接进回调依赖即可，无需 ref 中转。
+  // notice 由 App 的 useToasts 提供，引用跨渲染稳定（空依赖 useCallback），直接进回调依赖即可，无需 ref 中转。
 
   const [projects, setProjects] = useState<ProjectRow[] | null>(null)
   const [projectId, setProjectId] = useState<string | null>(null)
@@ -35,8 +33,8 @@ export function MemoryView({ api, notice, openTarget, onOpenConsumed }: {
   const [cogs, setCogs] = useState<CogRow[] | null>(null)
   const [cogTarget, setCogTarget] = useState<{ kind: CogRow["kind"]; name: string } | null>(null)
   const [dirtyPath, setDirtyPath] = useState<string | null>(null) // 保存目标（thread 或 cognition 的 PATCH 路径）
-  // 两步武装删除：第一击只点亮「确认删除」，第二击才发 DELETE——单击即删对
-  // 整文件记忆（persona/rule）太重了。换文件即解除武装。
+  // 两步武装删除：第一击只点亮「确认删除」，第二击才发 DELETE——单击即删对整文件记忆（persona/rule）太重了。
+  // 换文件即解除武装。
   const [deleteArmed, setDeleteArmed] = useState(false)
 
   const reloadProjects = useCallback(() => {
@@ -96,8 +94,7 @@ export function MemoryView({ api, notice, openTarget, onOpenConsumed }: {
     try {
       await api.patch(dirtyPath, { content: draft })
       notice("已保存")
-      // 保存后刷新所属列表，让 updated 时间戳跟上（reloadProjects 稳定后 effect
-      // 不会自动补拉——这里显式刷新，不叠加重复 GET）。
+      // 保存后刷新所属列表，让 updated 时间戳跟上（reloadProjects 稳定后 effect 不会自动补拉——这里显式刷新，不叠加重复 GET）。
       if (threadTopic !== null && projectId !== null) {
         api.get<{ threads: ThreadRow[] }>(`/memory/projects/${encodeURIComponent(projectId)}`)
           .then((r) => setThreads(r.threads))
@@ -125,10 +122,8 @@ export function MemoryView({ api, notice, openTarget, onOpenConsumed }: {
     } catch (e) { notice(`删除失败: ${String(e)}`) }
   }
 
-  // 结构：左列 = 两个一级分组（全局认知常驻，项目记忆按需钻取——选中项目的
-  // 主题线缩进展开在该项目行正下方，从属关系画在结构里），右列 = 编辑器。
-  // 页头 h2 也放在这根 flex 行里，靠 .memory-view 的 wrap + 100% basis 独占一行
-  //（CSS 处理），避免为了页头把整棵 JSX 重新包一层。
+  // 结构：左列 = 两个一级分组（全局认知常驻，项目记忆按需钻取——选中项目的主题线缩进展开在该项目行正下方，从属关系画在结构里），右列 = 编辑器。
+  // 页头 h2 也放在这根 flex 行里，靠 .memory-view 的 wrap + 100% basis 独占一行（CSS 处理），避免为了页头把整棵 JSX 重新包一层。
   return (
     <div className="memory-view" data-testid="memory-view">
       <h2 className="view-title">记忆</h2>

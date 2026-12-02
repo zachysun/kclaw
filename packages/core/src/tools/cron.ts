@@ -129,8 +129,7 @@ export function createCronTools(opts: {
 
 /**
  * The registry-facing bundle: executors + schemas owned beside each other.
- * writeTools=false（cron 触发的 run，防递归：定时会话不能再建定时）只注册
- * cron_list，写三件不进模型面。
+ * writeTools=false（cron 触发的 run，防递归：定时会话不能再建定时）只注册 cron_list，写三件不进模型面。
  */
 export function createCronToolEntries(opts: Parameters<typeof createCronTools>[0]): ToolEntry[] {
   const tools = createCronTools(opts)

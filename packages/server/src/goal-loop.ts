@@ -1,15 +1,9 @@
 /**
- * /goal 循环调用方（issue #47）：daemon 侧的驱动主机。挂载在 RunManager
- * 的空闲边缘（onSessionIdle，与 team host 同一接入口）——每次队列排空时
- * 对设有 active 目标且 armed 的会话做一轮检查：执行验收命令（沙箱）→ 调
- * 判定器（独立 LLM）→ 按裁决继续运行或停止。
+ * /goal 循环调用方（issue #47）：daemon 侧的驱动主机。
+ * 挂载在 RunManager 的空闲边缘（onSessionIdle，与 team host 同一接入口）——每次队列排空时对设有 active 目标且 armed 的会话做一轮检查：执行验收命令（沙箱）→ 调判定器（独立 LLM）→ 按裁决继续运行或停止。
  *
- * 计数全部从事件流派生（events.jsonl 是权威数据）：totalRounds/tokensUsed
- * 从 goal.set(create) 起算；连续轮数在 user 触发的 run 处断开；无进展/
- * 门失败/判定器连败各自从尾部 goal.checked 回溯（不同类结果互相断开）。
- * 进程内只留无法从事件恢复的东西：armed（自续开关，重启即失——ADR-0002
- * 的设计约定）、judging（检查互斥）、windDownPending（收尾轮标记，与
- * armed 同生灭故无需持久）、lastEnqueuedMessageId（clear 撤销排队轮）。
+ * 计数全部从事件流派生（events.jsonl 是权威数据）：totalRounds/tokensUsed 从 goal.set(create) 起算；连续轮数在 user 触发的 run 处断开；无进展/门失败/判定器连败各自从尾部 goal.checked 回溯（不同类结果互相断开）。
+ * 进程内只留无法从事件恢复的东西：armed（自续开关，重启即失——ADR-0002 的设计约定）、judging（检查互斥）、windDownPending（收尾轮标记，与 armed 同生灭故无需持久）、lastEnqueuedMessageId（clear 撤销排队轮）。
  * 快照里的计数字段是检查时刻的投影缓存，展示用。
  */
 import {
@@ -51,8 +45,7 @@ interface GoalRuntime {
 }
 
 /**
- * host 调用的 RunManager 切片：测试假对象实现这一面即可，不必手搓整个
- * RunManager（真 RunManager 结构满足本接口，daemon 原样传入）。
+ * host 调用的 RunManager 切片：测试假对象实现这一面即可，不必手搓整个 RunManager（真 RunManager 结构满足本接口，daemon 原样传入）。
  */
 export interface GoalRunQueue {
   busy(sessionId: string): boolean
@@ -126,11 +119,9 @@ export class GoalLoopHost {
   }
 
   /**
-   * 设定或改写目标。create = armed + 立即发第一轮（会话忙则按 wait 排
-   * 队）；edit 总是重新开始运行（改了目标文本还停在 paused 没有道理）——
-   * 状态回 active、停止相关字段清空、判定摘要清空，计数沿旧 epoch 继续。
-   * 带验收命令时要求沙箱可用（验收命令将免审自动执行，不可沙箱化就不
-   * 接受——fail-closed）。
+   * 设定或改写目标。
+   * create = armed + 立即发第一轮（会话忙则按 wait 排队）；edit 总是重新开始运行（改了目标文本还停在 paused 没有道理）——状态回 active、停止相关字段清空、判定摘要清空，计数沿旧 epoch 继续。
+   * 带验收命令时要求沙箱可用（验收命令将免审自动执行，不可沙箱化就不接受——fail-closed）。
    */
   set(sessionId: string, input: { text: string; acceptance: string[] }): GoalSnapshot {
     const { sessions } = this.#deps
@@ -234,9 +225,9 @@ export class GoalLoopHost {
   }
 
   /**
-   * 模型面（update_goal action=complete）：请求立即判定一轮。返回是否
-   * 真的发起——未 armed / 非 active / 判定进行中时为 false（判定照旧在
-   * run 边界自动进行）。判定器裁决不受影响：met/impossible 才落终态。
+   * 模型面（update_goal action=complete）：请求立即判定一轮。
+   * 返回是否真的发起——未 armed / 非 active / 判定进行中时为 false（判定照旧在 run 边界自动进行）。
+   * 判定器裁决不受影响：met/impossible 才落终态。
    */
   requestCheck(sessionId: string): boolean {
     const rt = this.#runtime(sessionId)
@@ -278,11 +269,8 @@ export class GoalLoopHost {
   }
 
   /**
-   * 一轮检查（副作用编排；九条停止条件与续轮决策的芯在 core/goal 的
-   * check.ts）：派生计数 → 验收前守卫 → 验收命令 → 判定器 → 决策执行
-   * （终态/停止/收尾轮/续轮入队）。互斥由 rt.judging 保证；判定器 await
-   * 之后重新校验 armed 与快照状态（用户可能在等待期间 stop/pause/clear
-   * ——审计照留，状态机只在仍 active 时推进）。
+   * 一轮检查（副作用编排；九条停止条件与续轮决策的芯在 core/goal 的 check.ts）：派生计数 → 验收前守卫 → 验收命令 → 判定器 → 决策执行（终态/停止/收尾轮/续轮入队）。
+   * 互斥由 rt.judging 保证；判定器 await 之后重新校验 armed 与快照状态（用户可能在等待期间 stop/pause/clear——审计照留，状态机只在仍 active 时推进）。
    */
   async #check(sessionId: string): Promise<void> {
     const { sessions, getRun, config, usage } = this.#deps
@@ -296,8 +284,7 @@ export class GoalLoopHost {
       const loop = this.#derive(sessionId)
       const alive = (): boolean => rt.armed && this.snapshot(sessionId)?.state === "active"
 
-      // 停止条件①②（门执行前的守卫）与③-⑨的裁决芯在 core/goal
-      //（goalPreGateGuard / decideGoalRound），这里只执行副作用。
+      // 停止条件①②（门执行前的守卫）与③-⑨的裁决芯在 core/goal（goalPreGateGuard / decideGoalRound），这里只执行副作用。
       const guard = goalPreGateGuard(loop)
       if (guard !== undefined) {
         this.#persistStop(sessionId, loop, guard.reason, guard.note)

@@ -222,8 +222,7 @@ describe("RunManager.enqueue", () => {
   })
 
   it("stamps uiAction from the submit input onto the persisted user message", async () => {
-    // 回归：submit 曾把 input.uiAction 丢在队列入口（QueueEntry 没这字段），
-    // ws 校验层放行后到写入磁盘全程无声丢失——真机验收抓的正是这一段。
+    // 回归：submit 曾把 input.uiAction 丢在队列入口（QueueEntry 没这字段），ws 校验层放行后到写入磁盘全程无声丢失——真机验收抓的正是这一段。
     const { env, manager } = makeEnv(scriptClient([textTurn("好的")]))
     const session = env.sessions.create("选择会话")
 
@@ -744,8 +743,7 @@ describe("RunManager.enqueue", () => {
   })
 
   it("cancel only aborts the ACTIVE run; a queued run survives and still executes (narrowed semantics)", async () => {
-    // run.cancel 不再连带取消排队消息——
-    // 第一个 cancel 中止活动 run；排队的 run 照常出队执行到 end_turn。
+    // run.cancel 不再连带取消排队消息——第一个 cancel 中止活动 run；排队的 run 照常出队执行到 end_turn。
     const { env, manager } = makeEnv(scriptClient([textTurn("one"), textTurn("two")]))
     const session = env.sessions.create("排队会话")
 
@@ -758,8 +756,7 @@ describe("RunManager.enqueue", () => {
     expect(o2.stopReason).toBe("end_turn")
     expect(manager.cancel(session.id)).toBe(false) // 全部落定：无活动 run
 
-    // 排队消息确实执行了：run1 被中止（仅 user 写入，中止不产 assistant 消息），
-    // two 的问答齐全 —— 排队条目幸存并完成
+    // 排队消息确实执行了：run1 被中止（仅 user 写入，中止不产 assistant 消息），two 的问答齐全 —— 排队条目幸存并完成
     const msgs = env.sessions.readMessages(session.id)
     expect(msgs.map((m) => m.role)).toEqual(["user", "user", "assistant"])
     expect(msgs[1]!.blocks[0]).toMatchObject({ text: "two" })
@@ -966,8 +963,7 @@ describe("RunManager context compaction", () => {
 
     await manager.enqueue(session.id, { userText: "新问题", trigger: "user" })
 
-    // v3: 发消息零压缩——run.started 是第一事件,用户消息紧随,run 完成前
-    // 没有任何 compaction 事件(v2 的开场预压缩已删除)。
+    // v3: 发消息零压缩——run.started 是第一事件,用户消息紧随,run 完成前没有任何 compaction 事件(v2 的开场预压缩已删除)。
     const events = received(socket)
     expect(events[0]!.type).toBe("run.started")
     expect(events[1]!.type).toBe("message.created")
@@ -1055,9 +1051,8 @@ describe("RunManager context compaction", () => {
   })
 
   /**
-   * 收尾压缩进行中 submit 第二条消息 → 进入队列,压缩完成后
-   * 才开始运行。驱动器的串行化天然保证这一点——#execute 在收尾压缩上 await,
-   * 驱动循环不会出队下一条,无需额外忙碌标记。
+   * 收尾压缩进行中 submit 第二条消息 → 进入队列,压缩完成后才开始运行。
+   * 驱动器的串行化天然保证这一点——#execute 在收尾压缩上 await,驱动循环不会出队下一条,无需额外忙碌标记。
    */
   it("a second message submitted during a post-run compaction queues until the compaction completes", async () => {
     let release!: () => void
@@ -1161,8 +1156,7 @@ describe("RunManager context compaction", () => {
     const { env, manager } = makeEnv(recordRequests(scriptClient([textTurn("主回复")]), reqs))
     const session = env.sessions.create("未触发")
     const seeded = seedHistory(env.sessions, session.id, 2)
-    // 事件源下 meta.compaction 由 compaction 事件投影而来：用 appendCompaction 播种
-    // 既有压缩状态（updateMeta 不再直接写 compaction，避免与事件重复计段）。
+    // 事件源下 meta.compaction 由 compaction 事件投影而来：用 appendCompaction 播种既有压缩状态（updateMeta 不再直接写 compaction，避免与事件重复计段）。
     env.sessions.appendCompaction(session.id, {
       at: new Date().toISOString(), trigger: "manual", from: null, upto: seeded[1]!.id,
       messages: 2, segmentSummary: "段摘要A", top: "总摘要A",
@@ -1564,9 +1558,8 @@ describe("RunManager context compaction", () => {
 })
 
 // --- memory injection------------------------------------------
-// RunManagerDeps.memory 是 MemorySystem：L2 cognition 拼进 system prompt
-// （cognitionPrompt 为空/抛出错误则回退到纯 AGENTS.md），L1 情节以 memory note 注入
-// 用户消息（searchEpisodes 失败静默跳过）。四触发提取 pipeline 由 daemon 组装。
+// RunManagerDeps.memory 是 MemorySystem：L2 cognition 拼进 system prompt（cognitionPrompt 为空/抛出错误则回退到纯 AGENTS.md），L1 情节以 memory note 注入用户消息（searchEpisodes 失败静默跳过）。
+// 四触发提取 pipeline 由 daemon 组装。
 
 describe("RunManager memory injection", () => {
   it("injects L2 cognition into the system prompt and L1 episodes as memory notes", async () => {
@@ -1611,10 +1604,8 @@ describe("RunManager memory injection", () => {
 })
 
 // --- system 事件审计（第 9 种持久化事件）--------------------------------------
-// 每次 run 在系统提示词拼装完成后、进入模型循环前，把全量文本作为一条 system
-// 事件追加进该会话的事件流（只写入，不上总线）。语义拍板：写入失败即本次 run
-// 失败（与消息写入失败同处理方式）；不加无来源会话守卫；steer 注入与 run 内多次模型
-// 调用复用同一份提示词，每 run 恰好一条。
+// 每次 run 在系统提示词拼装完成后、进入模型循环前，把全量文本作为一条 system 事件追加进该会话的事件流（只写入，不上总线）。
+// 语义拍板：写入失败即本次 run 失败（与消息写入失败同处理方式）；不加无来源会话守卫；steer 注入与 run 内多次模型调用复用同一份提示词，每 run 恰好一条。
 
 describe("RunManager system 事件审计", () => {
   // 批 1 的 isSystemEvent 守卫未导出到 @kclaw/core 公共入口：测试内行内自写类型守卫
@@ -1680,8 +1671,7 @@ describe("RunManager system 事件审计", () => {
     const socket = new FakeSocket()
     env.bus.subscribe(session.id, socket)
 
-    // 只炸 appendSystem 的 store 视图（其余方法走原型委托）："执行了但没记录"
-    // 的静默缺口不允许——写入失败必须让本次 run 失败
+    // 只炸 appendSystem 的 store 视图（其余方法走原型委托）："执行了但没记录"的静默缺口不允许——写入失败必须让本次 run 失败
     const failingStore = Object.create(env.sessions) as SessionStore
     Object.defineProperty(failingStore, "appendSystem", {
       value(): void {
@@ -1934,9 +1924,8 @@ describe("RunManager model resolution + usage recording", () => {
 })
 
 // --- sandbox.checked 事件审计（批次 D，第 10 种持久化事件）---------------------
-// 每次 run 在沙箱检测后立即落一条 sandbox.checked 事件：config 开关、是否真的
-// 检测、检测结果与原因（只写入，不上总线；不进投影、不推进 updatedAt）。语义
-// 拍板：写入失败即本次 run 失败（与 system 事件同处理方式——审计承诺必须完整）。
+// 每次 run 在沙箱检测后立即落一条 sandbox.checked 事件：config 开关、是否真的检测、检测结果与原因（只写入，不上总线；不进投影、不推进 updatedAt）。
+// 语义拍板：写入失败即本次 run 失败（与 system 事件同处理方式——审计承诺必须完整）。
 
 describe("RunManager sandbox.checked 事件审计", () => {
   type StreamEvent = ReturnType<SessionStore["readEvents"]>[number]
@@ -1961,8 +1950,7 @@ describe("RunManager sandbox.checked 事件审计", () => {
   })
 
   it("配置开启时如实记录宿主检测结果", async () => {
-    // 宿主的真实检测结果（macOS sandbox-exec / Linux bwrap）：有沙箱则
-    // available:true，无则 false 且带原因——本测试两种走向都必须如实断言。
+    // 宿主的真实检测结果（macOS sandbox-exec / Linux bwrap）：有沙箱则 available:true，无则 false 且带原因——本测试两种走向都必须如实断言。
     const hasHostSandbox =
       createBashSandbox({ enabled: true, writeRoots: [] }, { workspace: tmpdir() }).available
     const { env, manager } = makeEnv(
@@ -2016,9 +2004,9 @@ describe("RunManager sandbox.checked 事件审计", () => {
 })
 
 // --- run 边界与权限裁决的档案事件（issue #18）--------------------------------
-// 每次 run 落一对 run.started / run.ended（含 trigger、stopReason、usage/error），
-// 每次人工确认的裁决落一条 permission.decided。只写入不上总线；不进投影、
-// 不推进 updatedAt。写入失败即本次 run 失败（与 system/sandbox 审计同处理方式）。
+// 每次 run 落一对 run.started / run.ended（含 trigger、stopReason、usage/error），每次人工确认的裁决落一条 permission.decided。
+// 只写入不上总线；不进投影、不推进 updatedAt。
+// 写入失败即本次 run 失败（与 system/sandbox 审计同处理方式）。
 
 describe("RunManager run 边界与权限裁决档案事件", () => {
   type StreamEvent = ReturnType<SessionStore["readEvents"]>[number]
@@ -2039,9 +2027,7 @@ describe("RunManager run 边界与权限裁决档案事件", () => {
     expect(started[0]).toMatchObject({ trigger: "user" })
     expect(ended[0]).toMatchObject({ stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 2 } })
     expect("error" in ended[0]!).toBe(false)
-    // 次序：run.started 先于本 run 的 user 消息事件；run.ended 之后只允许
-    // run-after 收尾链的 hook 审计事件（runAgent 返回后执行，物理位置在边界
-    // 外、归属靠事件里的 runId）
+    // 次序：run.started 先于本 run 的 user 消息事件；run.ended 之后只允许 run-after 收尾链的 hook 审计事件（runAgent 返回后执行，物理位置在边界外、归属靠事件里的 runId）
     const first = events.findIndex((e) => e.type === "run.started")
     const userMsg = events.findIndex((e) => e.type === "message" && e.role === "user")
     const endedIdx = events.findIndex((e) => e.type === "run.ended")
@@ -2192,9 +2178,8 @@ describe("RunManager subagent session guard", () => {
 })
 
 // --- skill 注入（渐进披露：列表常驻 + skill_read 按需取正文）------------------
-// 技能目录每 run 重扫：全局 <home>/skills + 项目 <workdir>/.kclaw/skills，
-// 项目级整目录覆盖全局。模型可见段追加进系统提示词（persona + 认知之后），
-// 与 system 审计事件同文；disable-model-invocation 的技能不进列表。
+// 技能目录每 run 重扫：全局 <home>/skills + 项目 <workdir>/.kclaw/skills，项目级整目录覆盖全局。
+// 模型可见段追加进系统提示词（persona + 认知之后），与 system 审计事件同文；disable-model-invocation 的技能不进列表。
 
 function writeSkill(root: string, name: string, md: string): void {
   mkdirSync(join(root, name), { recursive: true })
@@ -2276,8 +2261,7 @@ describe("RunManager skill injection", () => {
     expect(requests[0]!.system ?? "").not.toContain("## 可用技能")
     const stable1 = env.sessions.meta(session.id)!.systemBaseline!.stable.text
 
-    // live 段即时生效：两轮之间新放的技能在下一轮的清单里出现；stable 前缀
-    // 逐字节不变（前缀缓存命中面），只是实时段起重新计算。
+    // live 段即时生效：两轮之间新放的技能在下一轮的清单里出现；stable 前缀逐字节不变（前缀缓存命中面），只是实时段起重新计算。
     writeSkill(join(env.config.workspace, ".kclaw", "skills"), "fresh", "---\ndescription: 新放的技能。\n---\n\n正文\n")
     await manager.enqueue(session.id, { userText: "第二轮", trigger: "user" })
     expect(requests[1]!.system ?? "").toContain("fresh")
@@ -2315,8 +2299,7 @@ describe("RunManager skill injection", () => {
 })
 
 // --- 技能指名的隐式包装（mapLlmMessages 钩子，Master 2026-09-03）----------
-// 气泡/持久化/事件流保持用户原文；只有发给模型的 provider 请求在钩子里被
-// 追加一行“先 skill_read 读规程再执行”的调用指示。
+// 气泡/持久化/事件流保持用户原文；只有发给模型的 provider 请求在钩子里被追加一行“先 skill_read 读规程再执行”的调用指示。
 
 describe("RunManager skill invocation wrap", () => {
   const seenUserText = (req: LlmRequest): string => {

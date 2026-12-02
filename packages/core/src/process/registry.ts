@@ -76,9 +76,9 @@ const OUTPUT_POLL_MS = 200
 const OUTPUT_MIN_TIMEOUT_MS = 1_000
 const OUTPUT_MAX_TIMEOUT_MS = 600_000
 /**
- * process_output 单次读取窗口：超出即截断，回复带 offset 续读标记。没有这个
- * 上限，读一个数 GB 的输出文件会整段分配进内存，结果原样进入会话历史与下
- * 一次请求。翻页语义由 nextOffset 承担（模型用 offset 继续读）。
+ * process_output 单次读取窗口：超出即截断，回复带 offset 续读标记。
+ * 没有这个上限，读一个数 GB 的输出文件会整段分配进内存，结果原样进入会话历史与下一次请求。
+ * 翻页语义由 nextOffset 承担（模型用 offset 继续读）。
  */
 const OUTPUT_READ_CAP_BYTES = 256 * 1024
 

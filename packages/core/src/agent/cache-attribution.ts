@@ -38,8 +38,7 @@ const HEAD_CHARS = 80
 
 function messageText(m: ProviderMessage): string {
   if (typeof m.content === "string") return m.content
-  // assistant 的 null content（纯工具调用轮）：历史只追加、写入后不变，
-  // 其调用内容的变化总会伴随后续消息序列变化，指纹无需单列 toolCalls。
+  // assistant 的 null content（纯工具调用轮）：历史只追加、写入后不变，其调用内容的变化总会伴随后续消息序列变化，指纹无需单列 toolCalls。
   if (m.content === null) return ""
   return m.content
     .map((p) => (p.type === "text" ? p.text : `[${p.type}]`))

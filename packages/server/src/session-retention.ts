@@ -1,10 +1,9 @@
 /**
  * spill 保留期清理：`sessions.spillRetentionDays`（默认 0 = 永不清理）。
  *
- * spill 文件（<home>/spill/*.txt，0600，可能含敏感输出）只按 mtime 判定——
- * 文件名不带会话归属。软删会话的到期清理是另一条路（scheduler-tick 调
- * SessionStore.purgeExpired，config sessions.recycleBinTtlMs，默认 30 天），
- * 互不相关。清理幂等（目录/文件不存在视为完成），失败只记日志。
+ * spill 文件（<home>/spill/*.txt，0600，可能含敏感输出）只按 mtime 判定——文件名不带会话归属。
+ * 软删会话的到期清理是另一条路（scheduler-tick 调 SessionStore.purgeExpired，config sessions.recycleBinTtlMs，默认 30 天），互不相关。
+ * 清理幂等（目录/文件不存在视为完成），失败只记日志。
  * 定时器骨架复用 host-kit 的 startIntervalHost（与 memory-scheduler 同款）。
  */
 import { readdirSync, rmSync, statSync, utimesSync, mkdirSync } from "node:fs"

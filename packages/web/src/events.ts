@@ -23,11 +23,8 @@ export function emitSessionsChanged(): void {
 }
 
 /**
- * Fired after any successful skill mutation from the skills page (复用链接
- * 增删/批量、提案采纳/回退)：ChatPanel 跨 tab 保活不重挂，斜杠菜单的动态
- * 技能命令靠这个信号即时重拉 /skills——照 PROVIDERS_CHANGED 先例。CLI、
- * 磁盘编辑等页外增删改没有本页事件，与服务端"每次 run 现扫"的下一次交互
- * 边界语义一致。
+ * Fired after any successful skill mutation from the skills page (复用链接增删/批量、提案采纳/回退)：ChatPanel 跨 tab 保活不重挂，斜杠菜单的动态技能命令靠这个信号即时重拉 /skills——照 PROVIDERS_CHANGED 先例。
+ * CLI、磁盘编辑等页外增删改没有本页事件，与服务端"每次 run 现扫"的下一次交互边界语义一致。
  */
 export const SKILLS_CHANGED = "kclaw:skills-changed"
 
@@ -37,8 +34,7 @@ export function emitSkillsChanged(): void {
 
 /**
  * Fired from a tool card（fs_edit/fs_write）to open the in-chat change
- * drawer focused on that file：ChatPanel 收到即展开抽屉并选中该路径
- * （每次点击都是新事件对象，重复点击同一路径也会重新定位）。
+ * drawer focused on that file：ChatPanel 收到即展开抽屉并选中该路径（每次点击都是新事件对象，重复点击同一路径也会重新定位）。
  */
 export const OPEN_CHANGES = "kclaw:open-changes"
 

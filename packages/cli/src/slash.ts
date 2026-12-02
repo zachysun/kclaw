@@ -109,8 +109,8 @@ export interface SkillCommandRow {
 }
 
 /**
- * 提案行的 CLI 渲染子集：从 protocol 正本 Pick 派生（GET /skills/proposals
- * 返回的 UI 相关字段）。正本字段改名时这里编译期报错，不再静默漂移。
+ * 提案行的 CLI 渲染子集：从 protocol 正本 Pick 派生（GET /skills/proposals 返回的 UI 相关字段）。
+ * 正本字段改名时这里编译期报错，不再静默漂移。
  */
 type ProposalWire = Pick<
   SkillProposalRow,
@@ -128,8 +128,7 @@ const PROPOSAL_STATUS: Record<ProposalWire["status"], string> = { proposed: "待
  * over skills and custom `commands/*.md` (which are registered first inside
  * createRegistry) keep precedence over skills.
  *
- * Skills can also DISAPPEAR between refreshes (取消复用/提案回退/切项目换
- * 工作目录)：names this function itself registered in earlier calls are
+ * Skills can also DISAPPEAR between refreshes (取消复用/提案回退/切项目换工作目录)：names this function itself registered in earlier calls are
  * tracked per-registry and dropped when absent from the fresh list — builtins
  * and custom `commands/*.md` are not owned here, so they are never touched.
  *
@@ -440,8 +439,7 @@ export function createRegistry(ctx: SlashCtx): Map<string, SlashCommand> {
   registry.set("queue", {
     ...meta("queue"),
     async run(args, ctx) {
-      // 防护（/compact 先例）：列出与取消都先读快照，读取失败打印失败行即返回
-      // （cancel 走 ws queueCancel，自带 ack/错误帧处理，无需在此保底）。
+      // 防护（/compact 先例）：列出与取消都先读快照，读取失败打印失败行即返回（cancel 走 ws queueCancel，自带 ack/错误帧处理，无需在此保底）。
       let list: Array<{ messageId: string; disposition: string; text: string }>
       try {
         list = (await ctx.client.request("GET", `/sessions/${encodeURIComponent(ctx.sessionId)}/queue`)) as Array<{ messageId: string; disposition: string; text: string }>
@@ -541,8 +539,7 @@ export function createRegistry(ctx: SlashCtx): Map<string, SlashCommand> {
     async run(args, ctx) {
       const name = args.trim()
       try {
-        // 项目级技能的生效范围跟会话工作目录：先取本会话 meta 的 workdir，
-        // 再让 /skills 路由按"全局 + 项目"同源规则扫描。
+        // 项目级技能的生效范围跟会话工作目录：先取本会话 meta 的 workdir，再让 /skills 路由按"全局 + 项目"同源规则扫描。
         const session = (await ctx.client.request("GET", `/sessions/${ctx.sessionId}`)) as { workdir?: string }
         const workdir =
           typeof session.workdir === "string" && session.workdir !== ""

@@ -52,11 +52,9 @@ const FORMAT_OPTIONS: Record<ApiFormat, string> = {
 
 const entryFormat = (e: ProviderEntryView): ApiFormat => resolveFormat(e.format)
 
-/** 自定义表单可选的线格式：scripted 不在其中。它由评测运行器程序组装进
- *  评测 config（spec：scripted 的唯一用途是评测链路自检），人手建不出合法
- *  的 scripted 条目——REST 条目校验要求 http(s) 的 baseUrl 且不搬运 script
- *  字段，表单里给了选项只会以费解的报错收场。展示标签保留：
- *  `kclaw web --home <评测目录>` 下 scripted 条目照常显示。 */
+/** 自定义表单可选的线格式：scripted 不在其中。
+ *  它由评测运行器程序组装进评测 config（spec：scripted 的唯一用途是评测链路自检），人手建不出合法的 scripted 条目——REST 条目校验要求 http(s) 的 baseUrl 且不搬运 script 字段，表单里给了选项只会以费解的报错收场。
+ *  展示标签保留：`kclaw web --home <评测目录>` 下 scripted 条目照常显示。 */
 const FORM_FORMAT_IDS: readonly ApiFormat[] = PROVIDER_WIRE_FORMAT_IDS.filter((id) => id !== "scripted")
 
 interface FormState {

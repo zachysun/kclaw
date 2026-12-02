@@ -1,11 +1,7 @@
 /**
  * Memory scheduler tests：定时触发 + 跟随判定（挂起检查补查）+ 重启恢复。
  *
- * startMemoryScheduler 的宿主行为用 fake MemorySystem 驱动（调度器只调用
- * MemorySystem 的公开方法：triggerInterval/triggerFollow/markIntervalRun/
- * intervalLastRun/pendingFollowChecks/clearFollowCheck/lastActivity）；
- * 跟随判定的实现以纯函数 followGateDue 单测，调度器调用路径（due→clear+trigger、
- * 新活动超越→clear 不 trigger、interval 未到期→不触发、idleMinutes=0→不调用）各有集成用例。
+ * startMemoryScheduler 的宿主行为用 fake MemorySystem 驱动（调度器只调用 MemorySystem 的公开方法：triggerInterval/triggerFollow/markIntervalRun/intervalLastRun/pendingFollowChecks/clearFollowCheck/lastActivity）；跟随判定的实现以纯函数 followGateDue 单测，调度器调用路径（due→clear+trigger、新活动超越→clear 不 trigger、interval 未到期→不触发、idleMinutes=0→不调用）各有集成用例。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import { mkdtempSync, rmSync } from "node:fs"

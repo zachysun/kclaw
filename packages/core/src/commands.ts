@@ -85,10 +85,7 @@ export type ParsedGoalCommand =
   | { kind: "empty" }
 
 /**
- * Parse /goal args（双端共用）：无参数 = 查看状态；动作子命令（status/
- * stop/pause/resume/clear）优先；其余是目标描述，其中首个独立 `verify:`
- * 词开启验收命令区，后续每个 `verify:` 分隔一条命令——
- * `/goal 测试全过 verify: pnpm test verify: pnpm build`。
+ * Parse /goal args（双端共用）：无参数 = 查看状态；动作子命令（status/stop/pause/resume/clear）优先；其余是目标描述，其中首个独立 `verify:` 词开启验收命令区，后续每个 `verify:` 分隔一条命令——`/goal 测试全过 verify: pnpm test verify: pnpm build`。
  */
 export function parseGoalCommandArgs(args: string): ParsedGoalCommand {
   const trimmed = args.trim()

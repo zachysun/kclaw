@@ -33,8 +33,7 @@ export function ChatApp({ store, controller }: { store: ChatStore; controller: C
   const confirmHead = state.pending.confirms[0]
   const questionHead = state.pending.questions[0]
   const choiceHead = state.pending.choices[0]
-  // ink 会把按键广播给所有激活的 useInput，因此同一时刻只能有一张卡激活
-  // （优先级固定：确认 > 问题 > 单选），其余卡在队列里等前一张裁决完。
+  // ink 会把按键广播给所有激活的 useInput，因此同一时刻只能有一张卡激活（优先级固定：确认 > 问题 > 单选），其余卡在队列里等前一张裁决完。
   const activeCard = confirmHead !== undefined ? "confirm" : questionHead !== undefined ? "question" : choiceHead !== undefined ? "choice" : undefined
   const cardActive = activeCard !== undefined
 

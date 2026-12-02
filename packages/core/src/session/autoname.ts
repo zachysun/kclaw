@@ -11,8 +11,8 @@ import { AUTONAME_SYSTEM_PROMPT, autonameUserContent } from "../prompts/autoname
 export interface AutonameDeps {
   sessions: SessionStore
   /**
-   * 后台调用的模型通道：标题生成走 extractModel 解析链（默认主模型），声明时才
-   * 解析。与压缩摘要共用同一 resolver 形状。
+   * 后台调用的模型通道：标题生成走 extractModel 解析链（默认主模型），声明时才解析。
+   * 与压缩摘要共用同一 resolver 形状。
    */
   resolveLlm: () => { llm: LlmClient; model: string }
   titleFor?: (firstText: string) => Promise<string>

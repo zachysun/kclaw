@@ -73,9 +73,8 @@ export type SkillProposalRow = SkillProposal & { usage?: number }
 export interface ProposalStoreDeps {
   proposalsDir: string
   /**
-   * 落点目录解析：scope=global → 全局技能目录；scope=project → 该提案
-   * workdir 的项目技能目录（调用方保证 workdir 存在）。生效写入与冲突
-   * 检查都按这里解析出的目录执行。
+   * 落点目录解析：scope=global → 全局技能目录；scope=project → 该提案 workdir 的项目技能目录（调用方保证 workdir 存在）。
+   * 生效写入与冲突检查都按这里解析出的目录执行。
    */
   resolveDir: (scope: "global" | "project", workdir?: string) => string
   log?: (m: string) => void
@@ -126,10 +125,8 @@ export class ProposalStore {
   }
 
   /**
-   * 新提案（status=proposed）。id = `<createdEpochMs>-<name>`，同毫秒同名
-   * 追加短随机后缀。名字与 content 在这里做最后一道校验（调用方各自已
-   * 校验过；store 是防御性的——放行非法名字会造出扫描器/路由都定位不到
-   * 的提案文件）。
+   * 新提案（status=proposed）。id = `<createdEpochMs>-<name>`，同毫秒同名追加短随机后缀。
+   * 名字与 content 在这里做最后一道校验（调用方各自已校验过；store 是防御性的——放行非法名字会造出扫描器/路由都定位不到的提案文件）。
    */
   create(fields: Omit<SkillProposal, "id" | "status" | "createdAt">): SkillProposal {
     if (!isSkillDirName(fields.name)) throw new Error(`invalid skill dir name: ${fields.name}`)
@@ -146,10 +143,8 @@ export class ProposalStore {
   }
 
   /**
-   * proposed → applied：new 建目录写文件；revise 先存快照再覆盖。返回值可带
-   * 非致命 warning（拼接为一条）：revise 的现正文与提案时 baseline 不一致
-   * （第三方改动过，apply 以提案内容覆盖）；scope=global 且某已知项目目录
-   * 有同名技能（项目副本将覆盖全局版，shadowDirs 由调用方传入候选）。
+   * proposed → applied：new 建目录写文件；revise 先存快照再覆盖。
+   * 返回值可带非致命 warning（拼接为一条）：revise 的现正文与提案时 baseline 不一致（第三方改动过，apply 以提案内容覆盖）；scope=global 且某已知项目目录有同名技能（项目副本将覆盖全局版，shadowDirs 由调用方传入候选）。
    */
   apply(id: string, opts: { at?: string; shadowDirs?: string[] } = {}): SkillProposalResult {
     const p = this.get(id)
@@ -168,13 +163,11 @@ export class ProposalStore {
     } else {
       if (!existsSync(target)) return { ok: false, error: `修订目标已不存在：${p.name}`, conflict: true }
       const current = readFileSync(target, "utf8")
-      // 提案后正文已被第三方改动：不阻止 apply（决策权在用户按下的那一刻），
-      // 但必须提示——覆盖的是提案内容，不是用户上次看到的那份。
+      // 提案后正文已被第三方改动：不阻止 apply（决策权在用户按下的那一刻），但必须提示——覆盖的是提案内容，不是用户上次看到的那份。
       if (p.baseline !== undefined && p.baseline !== current) {
         warnings.push("暂存后正文已被改动，本次生效以暂存内容覆盖")
       }
-      // 回滚快照 = 覆盖前的真实正文（可能与提案时的 baseline 有漂移——revert
-      // 恢复的是 apply 前一刻的状态，不是提案时看到的状态）。
+      // 回滚快照 = 覆盖前的真实正文（可能与提案时的 baseline 有漂移——revert 恢复的是 apply 前一刻的状态，不是提案时看到的状态）。
       p.snapshot = current
       writeFileAtomic(target, p.content)
     }

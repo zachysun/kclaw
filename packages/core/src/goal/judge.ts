@@ -1,9 +1,8 @@
 /**
- * /goal 判定器（issue #47）：证据窗口构建 + 独立 LLM 调用 + 严格 JSON
- * 解析。与运行模型隔离——daemon 侧经 config.goals.judge 解析条目（默认
- * 回退会话模型），判定调用带 temperature 0 与宽松输出上限。解析失败在
- * 本函数内做一次有界重试（把错误回填给模型要求重出）；重试仍失败返回
- * parse 错误，由调用方计入熔断。不读磁盘、不发事件——纯计算，测试友好。
+ * /goal 判定器（issue #47）：证据窗口构建 + 独立 LLM 调用 + 严格 JSON 解析。
+ * 与运行模型隔离——daemon 侧经 config.goals.judge 解析条目（默认回退会话模型），判定调用带 temperature 0 与宽松输出上限。
+ * 解析失败在本函数内做一次有界重试（把错误回填给模型要求重出）；重试仍失败返回 parse 错误，由调用方计入熔断。
+ * 不读磁盘、不发事件——纯计算，测试友好。
  */
 import type { LlmClient } from "../provider/types.js"
 import type { Message } from "../protocol/messages.js"
@@ -43,9 +42,7 @@ function renderMessage(message: Message): string {
 }
 
 /**
- * 对话尾部证据窗：最多取最近 GOAL_EVIDENCE_MAX_MESSAGES 条有内容的
- * 消息，逐条截断后再受整窗字符上限约束（从窗口头部裁，保最新的），
- * 头部省略的消息条数如实标注。
+ * 对话尾部证据窗：最多取最近 GOAL_EVIDENCE_MAX_MESSAGES 条有内容的消息，逐条截断后再受整窗字符上限约束（从窗口头部裁，保最新的），头部省略的消息条数如实标注。
  */
 export function buildEvidenceWindow(messages: Message[]): string {
   const rendered: string[] = []
@@ -127,9 +124,8 @@ export interface JudgeGoalInput {
 export type JudgeGoalOutput = { ok: true; result: GoalJudgeResult } | { ok: false; error: GoalJudgeError }
 
 /**
- * 一次判定：构建证据窗、调 LLM、解析三值 JSON。解析失败重试一次（把
- * 原始输出与错误回填要求重出 JSON）；传输异常直接上抛由调用方归类
- * （本函数不做传输重试——provider 客户端自带 withRetry）。
+ * 一次判定：构建证据窗、调 LLM、解析三值 JSON。
+ * 解析失败重试一次（把原始输出与错误回填要求重出 JSON）；传输异常直接上抛由调用方归类（本函数不做传输重试——provider 客户端自带 withRetry）。
  */
 export async function judgeGoal(input: JudgeGoalInput): Promise<JudgeGoalOutput> {
   const system = judgeSystemPrompt()
@@ -148,8 +144,7 @@ export async function judgeGoal(input: JudgeGoalInput): Promise<JudgeGoalOutput>
     )
     const verdict2 = parseVerdict(retry.text)
     if (verdict2 !== undefined) {
-      // 重试轮的两段合并计：走 protocol 的 mergeUsage，缓存字段与主链路
-      // 同一折叠语义（任一段缺失该字段即未知，不再静默丢弃）。
+      // 重试轮的两段合并计：走 protocol 的 mergeUsage，缓存字段与主链路同一折叠语义（任一段缺失该字段即未知，不再静默丢弃）。
       return { ok: true, result: { ...verdict2, tokens: mergeUsage(firstUsage, retry.usage) } }
     }
     return {

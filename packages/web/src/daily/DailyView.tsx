@@ -1,9 +1,7 @@
 /**
- * DailyView — 日报页：左栏项目清单，右侧按日期翻阅卡片流（成果/教训/卡点/
- * 观察），每张卡片的展开选项点开后新建该项目会话并把开场文案预填进输入框
- * （不自动发送，用户可改可发）。页头带生成时间设置（PATCH /config 的 daily
- * 节）与"重新生成当天"（同步等响应）。纯 REST 拉取；生成完成不做 ws 推送，
- * 定时生成的结果下次打开本页自然可见。
+ * DailyView — 日报页：左栏项目清单，右侧按日期翻阅卡片流（成果/教训/卡点/观察），每张卡片的展开选项点开后新建该项目会话并把开场文案预填进输入框（不自动发送，用户可改可发）。
+ * 页头带生成时间设置（PATCH /config 的 daily 节）与"重新生成当天"（同步等响应）。
+ * 纯 REST 拉取；生成完成不做 ws 推送，定时生成的结果下次打开本页自然可见。
  */
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 import type { UIDisplayCard } from "@kclaw/core/protocol"
@@ -240,9 +238,7 @@ export function DailyView({ api, notice, onContinue }: {
                       <h3>{card.title}</h3>
                     </header>
                     {card.visual !== undefined && card.visual.length > 0 && (
-                      // 展示组件复用 ui_render 的渲染器（UiCardView，不传
-                      // onAction 即纯只读）；单个组件渲染异常经错误边界退化
-                      // 成原始 JSON 行，不拖垮整张卡。
+                      // 展示组件复用 ui_render 的渲染器（UiCardView，不传 onAction 即纯只读）；单个组件渲染异常经错误边界退化成原始 JSON 行，不拖垮整张卡。
                       <div className="daily-visual" data-testid="daily-visual">
                         {card.visual.map((v, j) => (
                           <UiCardBoundary

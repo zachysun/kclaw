@@ -1,12 +1,8 @@
 /**
- * 整链测试（spec 测试决定第 1 层）：以 `evalRun` 命令本身为唯一入口，
- * 对一个使用脚本化模型的独立评测目录运行一道自检题——真 daemon（评测
- * home 专用）、真沙箱（本机 seatbelt）、脚本化 provider 驱动主对话，
- * 断言运行级记录、markdown 报告、判定与 daemon 停止。
+ * 整链测试（spec 测试决定第 1 层）：以 `evalRun` 命令本身为唯一入口，对一个使用脚本化模型的独立评测目录运行一道自检题——真 daemon（评测 home 专用）、真沙箱（本机 seatbelt）、脚本化 provider 驱动主对话，断言运行级记录、markdown 报告、判定与 daemon 停止。
  *
  * 前提：本机沙箱可用（seatbeltWorks），server 已构建（core dist 链）。
- * macOS 上 sandbox-exec 被弃用的镜像会走 available=false 分支——该场景
- * 归运行器预检测试，此处若沙箱不可用则跳过。
+ * macOS 上 sandbox-exec 被弃用的镜像会走 available=false 分支——该场景归运行器预检测试，此处若沙箱不可用则跳过。
  */
 import { describe, it, expect, afterAll } from "vitest"
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, copyFileSync } from "node:fs"
@@ -48,8 +44,7 @@ describe("kclaw eval 整链（真 daemon + 脚本化 provider）", { skip: !sand
     // 独立 evals 题库：拷贝仓库的自检题与脚本化模型脚本，保证 hermetic
     const evalsDir = join(SCRATCH, "evals")
     mkdirSync(evalsDir, { recursive: true })
-    // 一题两变体：验证「组合之间重启 daemon」——两个变体的 config 不同，
-    // 复用同一个 daemon 会让第二个变体的键覆盖静默不生效（回归防线）。
+    // 一题两变体：验证「组合之间重启 daemon」——两个变体的 config 不同，复用同一个 daemon 会让第二个变体的键覆盖静默不生效（回归防线）。
     buildLibrary(evalsDir, [
       'category = "whole-harness"',
       "timeout_sec = 60",
@@ -118,9 +113,8 @@ describe("kclaw eval 整链（真 daemon + 脚本化 provider）", { skip: !sand
     const evalHome = join(SCRATCH, "reused-home")
     mkdirSync(join(evalHome, "scripts"), { recursive: true })
     copyFileSync(join(REPO_EVALS, "scripts", "self-check.mjs"), join(evalHome, "scripts", "self-check.mjs"))
-    // 残留：上一场评测的运行器被强杀、finally 没执行，daemon 带着旧 config
-    // 活了下来。ensureDaemon 对健康实例直接复用——复用目录时不停掉它，
-    // 第一个组合就顶着这份旧配置运行。
+    // 残留：上一场评测的运行器被强杀、finally 没执行，daemon 带着旧 config 活了下来。
+    // ensureDaemon 对健康实例直接复用——复用目录时不停掉它，第一个组合就顶着这份旧配置运行。
     writeFileSync(join(evalHome, "config.json"), JSON.stringify({
       providers: {
         default: "self-check",

@@ -189,8 +189,7 @@ describe("verifyEventChain 篡改检出（与原型场景一致）", () => {
 
   it("崩溃窗口（事件已写、meta 未写）→ 兼容并自愈", () => {
     const { store, id } = seeded(3)
-    // 模拟：手动追加一条链正确的行（走 store 内部逻辑等价于事件写成功），
-    // 但把 meta 回滚到追加前
+    // 模拟：手动追加一条链正确的行（走 store 内部逻辑等价于事件写成功），但把 meta 回滚到追加前
     const metaBefore = readFileSync(metaPath(id), "utf8")
     store.appendMessage(id, newMessage(id, "user", [{ type: "text", text: "crash window" }]))
     writeFileSync(metaPath(id), metaBefore) // meta 回滚（事件在、meta 旧）

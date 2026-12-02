@@ -120,13 +120,12 @@ export interface EnqueueInput {
   /** 单次显式处置（层级最高）；默认 = 会话覆盖 ?? 配置默认；cron 触发强制 wait。 */
   disposition?: "steer" | "wait" | "interrupt"
   /**
-   * UI 卡交互来源标记（按钮点击/表单提交）：随消息持久化，web 据此渲染卡的
-   * 已选态、气泡与审计页徽标。纯展示来源——见 protocol/ui-cards.ts。
+   * UI 卡交互来源标记（按钮点击/表单提交）：随消息持久化，web 据此渲染卡的已选态、气泡与审计页徽标。
+   * 纯展示来源——见 protocol/ui-cards.ts。
    */
   uiAction?: UiActionRef
   /**
-   * subagent派发携带（subagent_run 的 role/toolAllow，仅 agent 触发的子会话
-   * 调用）：role 拼进子会话系统提示词；toolAllow 只裁剪可用工具与线上请求形状。
+   * subagent派发携带（subagent_run 的 role/toolAllow，仅 agent 触发的子会话调用）：role 拼进子会话系统提示词；toolAllow 只裁剪可用工具与线上请求形状。
    */
   subagentRole?: string
   subagentToolAllow?: string[]
@@ -189,13 +188,13 @@ export interface RunEngineDeps {
    */
   llmForRun?: (onRetry: LlmRetrySink, entryKey?: string) => LlmClient
   /**
-   * 后台调用的模型通道：标题生成与压缩摘要等后台 LLM 调用走 extractModel 解析链
-   * （daemon 与记忆提取/技能进化同源注入）。默认由 builtin 钩子回退主模型。
+   * 后台调用的模型通道：标题生成与压缩摘要等后台 LLM 调用走 extractModel 解析链（daemon 与记忆提取/技能进化同源注入）。
+   * 默认由 builtin 钩子回退主模型。
    */
   resolveExtractLlm?: () => { llm: LlmClient; model: string }
   /**
-   * 跨会话原始消息检索（history_search 的数据源）：daemon 注入（索引 +
-   * 标题解析 + 回收站过滤都在宿主侧）。默认时工具返回固定不可用文案。
+   * 跨会话原始消息检索（history_search 的数据源）：daemon 注入（索引 + 标题解析 + 回收站过滤都在宿主侧）。
+   * 默认时工具返回固定不可用文案。
    */
   historySearch?: HistorySearchFn
   /**
@@ -251,8 +250,8 @@ export interface RunEngineDeps {
   usageStore?: UsageStore
   /**
    * Cache attribution snapshots（R5）：sessionKey → 上次组装快照（JSON）。
-   * daemon 持有一个 Map 传进来（内存态，重启即无基准）；省略时 loop 完全
-   * 跳过归因。快照体积 ≈ 消息条数 × hash+摘录，每会话 KB 量级。
+   * daemon 持有一个 Map 传进来（内存态，重启即无基准）；省略时 loop 完全跳过归因。
+   * 快照体积 ≈ 消息条数 × hash+摘录，每会话 KB 量级。
    */
   cacheSnapshots?: Map<string, string>
   /**
@@ -275,9 +274,8 @@ export interface RunEngineDeps {
   extraHooks?: HookEntry[]
   /**
    * 技能进化（提案制）：daemon 注入的完整系统（调度记录 + 提炼/提案两组能力）。
-   * run 收尾钩子 skill-follow-check（order 40）调用调度层做粗查排检查；工具
-   * skill_create 调用 propose。config 未开启时钩子直接跳过，工具拿到固定
-   * 关闭文案；该 dep 缺席（裸引擎测试）则两者都不注册。
+   * run 收尾钩子 skill-follow-check（order 40）调用调度层做粗查排检查；工具 skill_create 调用 propose。
+   * config 未开启时钩子直接跳过，工具拿到固定关闭文案；该 dep 缺席（裸引擎测试）则两者都不注册。
    */
   skillsEvolution?: SkillEvolutionScheduleBook & SkillEvolutionTriggers
 }
@@ -395,12 +393,11 @@ export async function executeRun(engine: RunEngine, handoff: RunHandoff): Promis
           ? null
           : { role: "lead" as const, teamId: "", sessionId })
 
-  // 用户 hooks 每 run 现扫：改文件下一轮生效（与技能同心智）。新装载失败经
-  // registry 去重后发一次 hook.failed(load) 事件。
+  // 用户 hooks 每 run 现扫：改文件下一轮生效（与技能同心智）。
+  // 新装载失败经 registry 去重后发一次 hook.failed(load) 事件。
   await engine.deps.hooks?.refresh()
 
-  // bus fan-out：一个坏订阅者不能弄死 run（bus.emit 已逐 socket 自守；这
-  // 层 try 包住 emit 里剩余的同步工作，如 JSON.stringify）。
+  // bus fan-out：一个坏订阅者不能弄死 run（bus.emit 已逐 socket 自守；这层 try 包住 emit 里剩余的同步工作，如 JSON.stringify）。
   const busEmit = (e: AgentEvent): void => {
     try {
       bus.emit(e)
@@ -442,11 +439,9 @@ export async function executeRun(engine: RunEngine, handoff: RunHandoff): Promis
   if (input.messageId !== undefined) userMessage.id = input.messageId // 气泡原地升级
   if (input.uiAction !== undefined) userMessage.uiAction = input.uiAction // UI 卡交互来源
 
-  // 技能目录每 run 重扫（渐进披露第一层）：全局 + 会话工作目录的项目级，
-  // 项目同名整目录覆盖。列表段追加进系统提示词，与 system 审计事件同文；
-  // skill_read 工具持有同一份扫描结果（第二层，按需取正文）。
-  // 复用技能（他方 agent 软链接接入）的可见档位在合并后按 realpath 覆盖
-  // frontmatter 两布尔——项目 scope 的档位后应用、盖过全局，与目录覆盖同向。
+  // 技能目录每 run 重扫（渐进披露第一层）：全局 + 会话工作目录的项目级，项目同名整目录覆盖。
+  // 列表段追加进系统提示词，与 system 审计事件同文；skill_read 工具持有同一份扫描结果（第二层，按需取正文）。
+  // 复用技能（他方 agent 软链接接入）的可见档位在合并后按 realpath 覆盖 frontmatter 两布尔——项目 scope 的档位后应用、盖过全局，与目录覆盖同向。
   const projectDir = projectSkillsDir(workspace)
   const skills = applyReuseTiers(
     scanSkillDirs({
@@ -456,12 +451,9 @@ export async function executeRun(engine: RunEngine, handoff: RunHandoff): Promis
     [readLinksFile(paths.skillsDir), readLinksFile(projectDir)],
   )
 
-  // 技能指名与文件指定的隐式包装（Master 2026-09-03 / 2026-09-13）：用户消
-  // 息里任意位置的 /技能名 精确命中已装且用户可调用的技能、@路径 解析为工作
-  // 区内的真实文件时，只在发给模型的那份输入上追加调用/读取指示——持久化、
-  // 事件流与气泡保持原始文本（所见即所发）。仅 trigger:user 生效：cron 提示
-  // 是 daemon 生成的内部指令，不参与指名。内置 skill-wrap 钩子捕获这份预计
-  // 算文本，在 llm-before 位置应用。
+  // 技能指名与文件指定的隐式包装（Master 2026-09-03 / 2026-09-13）：用户消息里任意位置的 /技能名 精确命中已装且用户可调用的技能、@路径 解析为工作区内的真实文件时，只在发给模型的那份输入上追加调用/读取指示——持久化、事件流与气泡保持原始文本（所见即所发）。
+  // 仅 trigger:user 生效：cron 提示是 daemon 生成的内部指令，不参与指名。
+  // 内置 skill-wrap 钩子捕获这份预计算文本，在 llm-before 位置应用。
   const llmUserText =
     input.trigger === "user"
       ? combineMentionTexts(
@@ -470,14 +462,13 @@ export async function executeRun(engine: RunEngine, handoff: RunHandoff): Promis
           wrapFileMentions("", resolveFileMentions(input.userText, workspace)),
         )
       : undefined
-  // 隐式包装的指名同样是"用了这个技能"：与 skill_read 一样落使用遥测，
-  // curator 的生命数据因此覆盖两条调用路径。
+  // 隐式包装的指名同样是"用了这个技能"：与 skill_read 一样落使用遥测，curator 的生命数据因此覆盖两条调用路径。
   if (llmUserText !== undefined) {
     for (const skill of matchSkillInvocations(input.userText, skills)) {
       recordSkillUse(paths.skillsDir, skill.origin, skill.name)
     }
-    // 标记重放（llmText）：把当轮包装载荷记在消息上，之后每次组装按标记
-    // 原样重放（agent/context.ts）。只算一次、永久固定，跨 run 字节稳定。
+    // 标记重放（llmText）：把当轮包装载荷记在消息上，之后每次组装按标记原样重放（agent/context.ts）。
+    // 只算一次、永久固定，跨 run 字节稳定。
     userMessage.llmText = llmUserText
   }
 
@@ -538,8 +529,7 @@ export async function executeRun(engine: RunEngine, handoff: RunHandoff): Promis
       : {
           cron: {
             scheduler: engine.deps.cronScheduler,
-            // 防递归：cron 触发的 run 不带写工具（cron_list 保留）——
-            // 定时会话不能再给自己安排后继。
+            // 防递归：cron 触发的 run 不带写工具（cron_list 保留）——定时会话不能再给自己安排后继。
             writeTools: input.trigger !== "cron",
           },
         }),
@@ -618,10 +608,8 @@ export async function executeRun(engine: RunEngine, handoff: RunHandoff): Promis
   // snapshot.
   if (sessionMeta?.mode === "readonly") dropSensitiveTools(tools, toolDefs)
 
-  // subagent工具白名单（subagent_run 的 tools 参数，经 EnqueueInput 到这里）：
-  // 只做裁剪——白名单外的一切执行器与 schema 同步剔除，gate 的 safeTools 与
-  // 注册事实由过滤后的面派生（在其后构造，天然一致），因此白名单不可能
-  // 放大权限。未知名字忽略；空数组视为未限制（避免误派一个零工具的subagent）。
+  // subagent工具白名单（subagent_run 的 tools 参数，经 EnqueueInput 到这里）：只做裁剪——白名单外的一切执行器与 schema 同步剔除，gate 的 safeTools 与注册事实由过滤后的面派生（在其后构造，天然一致），因此白名单不可能放大权限。
+  // 未知名字忽略；空数组视为未限制（避免误派一个零工具的subagent）。
   const toolAllow = childRun && input.subagentToolAllow !== undefined && input.subagentToolAllow.length > 0
     ? new Set(input.subagentToolAllow)
     : undefined
@@ -688,10 +676,9 @@ export async function executeRun(engine: RunEngine, handoff: RunHandoff): Promis
   toolDefs.splice(0, toolDefs.length, ...activeDefs)
   const promotableDefs = poolDefs
 
-  // 发送面工具清单按名排序（code point 序，确定性）：MCP 连接恢复/重连后
-  // 视图迭代序可能变化，而 tools 在请求前缀的最前面，顺序一变整个 prompt
-  // cache 前缀失效。只排 wire 面（active + pool 各自排；pool 的顺序只影响
-  // 检索稳定性，同样排定）。executor 的 Map 顺序无关，不动。
+  // 发送面工具清单按名排序（code point 序，确定性）：MCP 连接恢复/重连后视图迭代序可能变化，而 tools 在请求前缀的最前面，顺序一变整个 prompt cache 前缀失效。
+  // 只排 wire 面（active + pool 各自排；pool 的顺序只影响检索稳定性，同样排定）。
+  // executor 的 Map 顺序无关，不动。
   toolDefs.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   promotableDefs.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
@@ -961,9 +948,7 @@ export async function executeRun(engine: RunEngine, handoff: RunHandoff): Promis
   chain.registerAll(engine.deps.hooks?.snapshot() ?? [])
   if (engine.deps.extraHooks !== undefined) chain.registerAll(engine.deps.extraHooks)
 
-  // 系统提示词组装 + 双段冻结 + 审计写入在 system-prompt.ts 一处完成；
-  // 固定开销在这里赋值一次，压缩/打包钩子经 contextOverhead 读取函数惰性
-  // 取值（钩子注册先于组装，读取函数必须保持惰性）。
+  // 系统提示词组装 + 双段冻结 + 审计写入在 system-prompt.ts 一处完成；固定开销在这里赋值一次，压缩/打包钩子经 contextOverhead 读取函数惰性取值（钩子注册先于组装，读取函数必须保持惰性）。
   const { system, overheadTokens } = await assembleSystemPrompt({
     chain,
     sessions,
@@ -992,9 +977,8 @@ export async function executeRun(engine: RunEngine, handoff: RunHandoff): Promis
   })
   contextOverheadRef.current = overheadTokens
 
-  // R6 压缩前缀复用：把本 run 的最终请求形状（model/system/已排序工具定义）
-  // 登记给 Compactor——同会话的下一次段摘要调用据此重建与主请求一致的前缀，
-  // 命中会话缓存。手动压缩等无 run 上下文的路径没有快照，退回独立形状。
+  // R6 压缩前缀复用：把本 run 的最终请求形状（model/system/已排序工具定义）登记给 Compactor——同会话的下一次段摘要调用据此重建与主请求一致的前缀，命中会话缓存。
+  // 手动压缩等无 run 上下文的路径没有快照，退回独立形状。
   engine.compactor.registerPrefix(sessionId, { model, system, tools: toolDefs })
 
   const outcome = await runAgent(
@@ -1005,8 +989,7 @@ export async function executeRun(engine: RunEngine, handoff: RunHandoff): Promis
       userText: input.userText, // ignored by the loop when userMessage is set
       trigger: input.trigger,
       userMessage,
-      // 运行起点的压缩视图（来自会话 meta）：upto（含）之前的原文不再发送，
-      // 摘要上下文项由打包台垫在 messages[0]。
+      // 运行起点的压缩视图（来自会话 meta）：upto（含）之前的原文不再发送，摘要上下文项由打包台垫在 messages[0]。
       ...(sessionMeta?.compaction !== undefined
         ? { compaction: { upto: sessionMeta.compaction.upto, top: sessionMeta.compaction.top } }
         : {}),
@@ -1030,12 +1013,10 @@ export async function executeRun(engine: RunEngine, handoff: RunHandoff): Promis
       signal: controller.signal,
       llmAttempt: () => llmAttempt,
       hooks: chain,
-      // 0 = 不按条数省略（默认）：中段历史的逐字节稳定是 prompt cache 命中
-      // 的前提；显式配置 N≥1 的用户保留旧的滚动省略行为。
+      // 0 = 不按条数省略（默认）：中段历史的逐字节稳定是 prompt cache 命中的前提；显式配置 N≥1 的用户保留旧的滚动省略行为。
       toolResultKeep: config.sessions.toolResultKeep ?? 0,
       loopMaxRepeats: config.sessions.toolLoopMaxRepeats,
-      // 缓存归因探针（R5）：快照按会话存 daemon 级 Map，跨 run 比对前缀
-      // 变化；未配置（裸引擎/测试）时 loop 跳过归因。
+      // 缓存归因探针（R5）：快照按会话存 daemon 级 Map，跨 run 比对前缀变化；未配置（裸引擎/测试）时 loop 跳过归因。
       ...(engine.deps.cacheSnapshots === undefined
         ? {}
         : {
@@ -1087,9 +1068,8 @@ export async function executeRun(engine: RunEngine, handoff: RunHandoff): Promis
       onMessage: (m) => sessions.appendMessage(m.sessionId, m),
     },
   )
-  // run-after 链：用量记录（skip）→ 收尾压缩（fatal：与迁移前一致，压缩失败
-  // 传播为条目级失败）→ 跟随判定（skip）。串行化保证收尾压缩期间新消息排队
-  // 无需额外忙碌标记。
+  // run-after 链：用量记录（skip）→ 收尾压缩（fatal：与迁移前一致，压缩失败传播为条目级失败）→ 跟随判定（skip）。
+  // 串行化保证收尾压缩期间新消息排队无需额外忙碌标记。
   await chain.run("run-after", {
     outcome: {
       stopReason: outcome.stopReason,

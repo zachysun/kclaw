@@ -91,11 +91,8 @@ export const PROVIDER_WIRE_FORMATS: Readonly<Record<ProviderApiFormat, ProviderW
       payload: { model, messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }], max_tokens: 1 },
     }),
   },
-  // 脚本化条目：模型回应来自本机 JS 脚本，不走任何 HTTP。注册表形状对它
-  // 大多是摆设（authHeaders/endpoint 恒空、无连通性探测、无 embeddings
-  // API）；进注册表的目的有二——exhaustive Record 逼着每个消费者显式面对
-  // 这个格式而不是在 undefined 上崩（daemon 的向量路能力门 hasEmbeddings
-  // 按"无"处理，与 anthropic 同路）；Model 页与向导的格式选项从注册表派生。
+  // 脚本化条目：模型回应来自本机 JS 脚本，不走任何 HTTP。
+  // 注册表形状对它大多是摆设（authHeaders/endpoint 恒空、无连通性探测、无 embeddings API）；进注册表的目的有二——exhaustive Record 逼着每个消费者显式面对这个格式而不是在 undefined 上崩（daemon 的向量路能力门 hasEmbeddings 按"无"处理，与 anthropic 同路）；Model 页与向导的格式选项从注册表派生。
   scripted: {
     id: "scripted",
     authHeaders: () => ({}),

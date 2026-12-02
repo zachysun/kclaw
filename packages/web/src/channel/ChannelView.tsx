@@ -128,8 +128,7 @@ export function ChannelView({ api, notice }: {
     setAddingOpenId(openId)
     try {
       const next = await api.post<ChannelSnapshot>(`/channel/allowlist/${encodeURIComponent(openId)}`)
-      // 只更新快照（pending 列表与 allowlist 标签随后跟上），不回填表单——
-      // 用户未保存的草稿编辑（含刚粘贴的 secret）不能被无声冲掉
+      // 只更新快照（pending 列表与 allowlist 标签随后跟上），不回填表单——用户未保存的草稿编辑（含刚粘贴的 secret）不能被无声冲掉
       setSnap(next)
       notice("已加入白名单。", "info")
     } catch (e) {

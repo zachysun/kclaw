@@ -1,16 +1,15 @@
 /**
- * /goal 循环的硬性上限（issue #47）。全部是代码内常量（QUEUE_LIMIT/
- * WAKE_BUDGET 先例：不自续进 config）；唯一可配项是判定器用的 provider
- * 条目（config.goals.judge，走 Model 页热生效链）。调整这里的值 =
- * 改行为不是改契约，不需要配置面。
+ * /goal 循环的硬性上限（issue #47）。
+ * 全部是代码内常量（QUEUE_LIMIT/WAKE_BUDGET 先例：不自续进 config）；唯一可配项是判定器用的 provider 条目（config.goals.judge，走 Model 页热生效链）。
+ * 调整这里的值 = 改行为不是改契约，不需要配置面。
  */
 
 /** 连续自续轮上限（user 触发的 run 清零；达上限停 round-limit）。 */
 export const GOAL_MAX_ROUNDS = 10
 
 /**
- * 目标生命周期 token budget（运行 usage + 判定器 usage 累计）。超限后
- * 补一轮收尾（wind-down）再停 budget-limit，不在半途硬切。
+ * 目标生命周期 token budget（运行 usage + 判定器 usage 累计）。
+ * 超限后补一轮收尾（wind-down）再停 budget-limit，不在半途硬切。
  */
 export const GOAL_TOKEN_BUDGET = 2_000_000
 

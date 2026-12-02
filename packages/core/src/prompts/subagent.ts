@@ -1,6 +1,5 @@
 /**
- * subagent 子会话的精简系统提示词模板（使用方：agent/subagent.ts 与
- * run-assembly 组装）。
+ * subagent 子会话的精简系统提示词模板（使用方：agent/subagent.ts 与 run-assembly 组装）。
  */
 
 /** Cap on a role supplement (chars) — the parent model's per-task description. */

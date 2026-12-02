@@ -133,8 +133,7 @@ export function registerMemoryRoutes(app: FastifyInstance, opts: { memory?: Memo
     return report
   })
 
-  // 手动重新生成（同步等响应）：该日有文件按原窗重跑覆盖；今天无文件立即按
-  // 当前窗生成；窗内无消息/历史日期无文件按 DailyRegenerateError 的 status 映 400。
+  // 手动重新生成（同步等响应）：该日有文件按原窗重跑覆盖；今天无文件立即按当前窗生成；窗内无消息/历史日期无文件按 DailyRegenerateError 的 status 映 400。
   app.post("/memory/daily/:project/regenerate", async (req, reply) => {
     if (memory === undefined) return unavailable(reply)
     const { project } = req.params as { project: string }
@@ -154,8 +153,7 @@ export function registerMemoryRoutes(app: FastifyInstance, opts: { memory?: Memo
     }
   })
 
-  // 手动写入入口：/memory save（CLI/Web）触发当前项目的
-  // L0→L1 提取，范围 = 该项目自上次标记以来的新消息（与定时/跟随同一条 pipeline）。
+  // 手动写入入口：/memory save（CLI/Web）触发当前项目的 L0→L1 提取，范围 = 该项目自上次标记以来的新消息（与定时/跟随同一条 pipeline）。
   app.post("/memory/trigger-manual", async (req, reply) => {
     if (memory === undefined) return unavailable(reply)
     // write.manual 是开关（默认开）：关闭时明确拒绝，同 immediate 的"工具在、执行时拒绝"。

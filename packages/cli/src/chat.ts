@@ -18,8 +18,7 @@
  * Reconnect (basic version): when the socket drops
  * unexpectedly, re-resolve the daemon (KclawClient.connect respawns one when
  * it died) within a 15s retry budget — one spawn window can be exceeded on a
- * loaded machine — resubscribe, pull the full message list (拉全量消息，只订阅新事件，
- * 不回放 — nothing is replay-rendered) and print "[reconnected]"; frames
+ * loaded machine — resubscribe, pull the full message list (拉全量消息，只订阅新事件，不回放 — nothing is replay-rendered) and print "[reconnected]"; frames
  * observed after a reconnect carry a 120s inactivity timeout so a dead run
  * cannot hang the chat forever. The frame pump dies with the old socket's
  * iterator (flushing its waiters with "closed" so the render loop drives the
@@ -332,8 +331,7 @@ async function reconnect(ctx: ChatCtx): Promise<boolean> {
   if (ctx.reconnecting !== undefined) return ctx.reconnecting
   ctx.reconnecting = (async () => {
     const deadline = Date.now() + RECONNECT_BUDGET_MS
-    // 预算内反复尝试：daemon 重生（含 SIGKILL 后的存储恢复）在慢机上可能
-    // 超出 ensureDaemon 单次 5 秒的轮询预算；尝试失败静默，终态各报一行。
+    // 预算内反复尝试：daemon 重生（含 SIGKILL 后的存储恢复）在慢机上可能超出 ensureDaemon 单次 5 秒的轮询预算；尝试失败静默，终态各报一行。
     for (;;) {
       try {
         ctx.client = await KclawClient.connect(ctx.home)
@@ -384,15 +382,11 @@ async function reconnect(ctx: ChatCtx): Promise<boolean> {
 export async function renderRun(ctx: ChatCtx, text: string, opts: { disposition?: "steer" | "wait" | "interrupt" } = {}): Promise<void> {
   const disposition = opts.disposition ?? ctx.disposition
   const myEpoch = ctx.renderEpoch // startRender bumps before calling; a later bump supersedes THIS render
-  // 接管渲染：唤醒并摘除仍在前一次渲染里等帧的 waiter——旧渲染以 "superseded"
-  // 静默收场，本渲染从这一刻起独占帧流。
+  // 接管渲染：唤醒并摘除仍在前一次渲染里等帧的 waiter——旧渲染以 "superseded" 静默收场，本渲染从这一刻起独占帧流。
   for (const waiter of ctx.frameWaiters.splice(0)) waiter("superseded")
-  // 丢弃先于本渲染缓冲的命令错误帧：空闲期间到达的 error 帧（当时没有渲染
-  // 在等帧）会留在 pendingFrames 里，若被本渲染当作第一帧处理，会打印陈旧
-  // 错误并直接终止渲染——消息已发出而它的 run 无人渲染。此刻缓冲里的一切
-  // 都早于本渲染（本渲染自己的帧只会经 waiter 到达），事件帧与 ack 保留：
-  // 它们是当前 run 的渲染输入。本渲染自己 send 的错误帧不经过这里（发送前
-  // waiter 已注册），照常打印。
+  // 丢弃先于本渲染缓冲的命令错误帧：空闲期间到达的 error 帧（当时没有渲染在等帧）会留在 pendingFrames 里，若被本渲染当作第一帧处理，会打印陈旧错误并直接终止渲染——消息已发出而它的 run 无人渲染。
+  // 此刻缓冲里的一切都早于本渲染（本渲染自己的帧只会经 waiter 到达），事件帧与 ack 保留：它们是当前 run 的渲染输入。
+  // 本渲染自己 send 的错误帧不经过这里（发送前 waiter 已注册），照常打印。
   ctx.pendingFrames = ctx.pendingFrames.filter((f) => f.type !== "error")
   let pendingSend = true // message not yet confirmed onto a live socket
   let observedAny = false // any frame seen since entering (ack or run)
@@ -444,8 +438,7 @@ export async function renderRun(ctx: ChatCtx, text: string, opts: { disposition?
     // —— 本消息的目标追踪（四路径统一终点判定）——
     if (frame.type === "send_message_ack" && mine === undefined && typeof frame.messageId === "string") {
       mine = frame.messageId
-      // 帧序补偿：message.queued 由总线在 submit 内同步扇出，先于 ws 层的
-      // send_message_ack 写出——我的 queued 事件可能先到而 mine 未知，此刻补上。
+      // 帧序补偿：message.queued 由总线在 submit 内同步扇出，先于 ws 层的 send_message_ack 写出——我的 queued 事件可能先到而 mine 未知，此刻补上。
       if (queuedBeforeAck !== undefined) {
         if (queuedBeforeAck.messageId === mine) printQueuedHint(ctx, queuedBeforeAck)
         queuedBeforeAck = undefined
@@ -471,9 +464,8 @@ export async function renderRun(ctx: ChatCtx, text: string, opts: { disposition?
       }
     }
     const done = await renderFrame(frame, ctx)
-    // 终点门控：targetSeen 之前的 run 终点（completed/failed）属于前一个 run
-    // 的收尾——渲染继续，等「我的」run 的终点。error 帧（无 run 可启动）与
-    // targetSeen 之后的终点照旧结束渲染。
+    // 终点门控：targetSeen 之前的 run 终点（completed/failed）属于前一个 run 的收尾——渲染继续，等「我的」run 的终点。
+    // error 帧（无 run 可启动）与 targetSeen 之后的终点照旧结束渲染。
     if (done && !(isAgentEvent(frame) && (frame.type === "run.completed" || frame.type === "run.failed") && !targetSeen)) return
   }
 }
@@ -499,9 +491,8 @@ export async function runChat(opts: ChatOptions = {}): Promise<void> {
   const sessionId = await resolveSessionId(client, opts.session)
   const tty = process.stdin.isTTY === true && process.stdout.isTTY === true
 
-  // 初始发送处置（链正本在 core protocol/wire.ts）：会话覆盖 > 配置默认 >
-  // steer。interrupt 覆盖原样带在本地状态里（回车直发会带上它，服务端按
-  // 一次性动作入队）；刚连上的 daemon 不可达时回退 steer。
+  // 初始发送处置（链正本在 core protocol/wire.ts）：会话覆盖 > 配置默认 > steer。
+  // interrupt 覆盖原样带在本地状态里（回车直发会带上它，服务端按一次性动作入队）；刚连上的 daemon 不可达时回退 steer。
   const resolveInitialDisposition = async (): Promise<"steer" | "wait" | "interrupt"> => {
     try {
       const [meta, cfg] = await Promise.all([
@@ -554,8 +545,7 @@ export async function runChat(opts: ChatOptions = {}): Promise<void> {
   startPump(ctx) // 常驻帧泵：从这一刻起所有帧都经它分发（openSubscribed 已处理订阅回执）
 
   // 渲染启动器：发送与渲染不再阻塞输入行（/interrupt 因此能在 run 中途派发）。
-  // 每次启动递增 renderEpoch —— 新渲染接管帧流，旧渲染以 "superseded" 静默收场，
-  // 且结束时只在 epoch 仍是自己时才清 runActive（Ctrl+C 始终瞄准最新的 run）。
+  // 每次启动递增 renderEpoch —— 新渲染接管帧流，旧渲染以 "superseded" 静默收场，且结束时只在 epoch 仍是自己时才清 runActive（Ctrl+C 始终瞄准最新的 run）。
   let runActive = false
   const inFlight = new Set<Promise<void>>()
   const startRender = (text: string, renderOpts: { disposition?: "steer" | "wait" | "interrupt" } = {}): void => {
@@ -747,8 +737,7 @@ export async function runChat(opts: ChatOptions = {}): Promise<void> {
 
   let exiting = false
   const submit = async (raw: string): Promise<"exit" | "continue"> => {
-    // /exit 之后的排水窗口不再接受输入：此时再发送会启动新渲染，而 runChat
-    // 的 finally 已在关 socket 的路上，重连接管会产生无人关闭的孤儿连接。
+    // /exit 之后的排水窗口不再接受输入：此时再发送会启动新渲染，而 runChat 的 finally 已在关 socket 的路上，重连接管会产生无人关闭的孤儿连接。
     if (exiting) return "exit"
     const text = raw.trim()
     const parsed = dispatch(text, registry)
@@ -765,8 +754,7 @@ export async function runChat(opts: ChatOptions = {}): Promise<void> {
     } else if (registry.has(parsed.command)) {
       await runOrHint(parsed, registry, slashCtx)
     } else {
-      // 未注册：可能只是技能清单过期（技能刚在 WebUI 复用/提案采纳/外部
-      // 新增）——重新获取一次再判定，避免把新技能误报成"没有这个命令"。
+      // 未注册：可能只是技能清单过期（技能刚在 WebUI 复用/提案采纳/外部新增）——重新获取一次再判定，避免把新技能误报成"没有这个命令"。
       await refreshSkillCommandsOp(registry, slashCtx).catch(() => {})
       await runOrHint(parsed, registry, slashCtx)
     }
@@ -795,10 +783,7 @@ export async function runChat(opts: ChatOptions = {}): Promise<void> {
     },
     cycleMode,
     skillCommands() {
-      // 技能增删改（WebUI 复用/提案采纳、外部编辑）不在本进程发生，无法
-      // 推送——补全时惰性重新获取（2s 节流，fire-and-forget）：本次按键仍用旧
-      // 清单，下一次即最新，与服务端"每次 run 现扫、下一次交互边界生效"
-      // 同语义。
+      // 技能增删改（WebUI 复用/提案采纳、外部编辑）不在本进程发生，无法推送——补全时惰性重新获取（2s 节流，fire-and-forget）：本次按键仍用旧清单，下一次即最新，与服务端"每次 run 现扫、下一次交互边界生效"同语义。
       if (Date.now() - skillMetasAt > 2000) refreshSkillCommands()
       return skillCommandMetas
     },

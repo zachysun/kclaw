@@ -1,6 +1,5 @@
 /**
- * The bottom status line (spec B3): `[权限模式] 模型 · ↑in ↓out tokens（最近
- * run）· 会话 <短id>` — the permission-mode mirror, the session's model
+ * The bottom status line (spec B3): `[权限模式] 模型 · ↑in ↓out tokens（最近 run）· 会话 <短id>` — the permission-mode mirror, the session's model
  * override ("default" when unset), the last run.completed usage, and the
  * short session id. Runs' usage updates ride on run-completed frames; mode
  * updates on the orchestrator's modeChanged calls.

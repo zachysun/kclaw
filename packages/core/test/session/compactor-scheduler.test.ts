@@ -1,10 +1,7 @@
 /**
- * Compactor 的压缩调度状态机：后台压缩（预压线触发的
- * 非阻塞路径）、挂起成果的交接（完成即挂起 / 迭代边界应用 / 同步压缩作废）、
- * 挂起 /compact 的登记与执行、等待者（"等、称、再决定"）与取消语义。
+ * Compactor 的压缩调度状态机：后台压缩（预压线触发的非阻塞路径）、挂起成果的交接（完成即挂起 / 迭代边界应用 / 同步压缩作废）、挂起 /compact 的登记与执行、等待者（"等、称、再决定"）与取消语义。
  *
- * 这些规则先经 prototype-compaction-scheduler.mjs 的 18 场景推演验证，
- * 再按原样落进 Compactor——本文件的场景与 prototype 一一对应。
+ * 这些规则先经 prototype-compaction-scheduler.mjs 的 18 场景推演验证，再按原样落进 Compactor——本文件的场景与 prototype 一一对应。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -198,8 +195,7 @@ describe("Compactor 调度状态机", () => {
     await vi.waitFor(() => expect(llm.calls.filter(isSummaryCall).length).toBeGreaterThanOrEqual(2))
     await vi.waitFor(() => expect(compactor.parked(session.id)).toBe(true))
 
-    // 新内容追加后同步压缩（经 auto，manual 免占用细判）：挂起成果被作废，
-    // 同步压缩自己的视图（基于含挂起成果的 meta）生效
+    // 新内容追加后同步压缩（经 auto，manual 免占用细判）：挂起成果被作废，同步压缩自己的视图（基于含挂起成果的 meta）生效
     seedHistory(sessions, session.id, 6)
     const view = await compactor.auto(session.id, sessions.readMessages(session.id), config, () => ({ llm: llm.client, model: "m" }), { manual: true })
     expect(view.status).toBe("applied")
@@ -218,8 +214,7 @@ describe("Compactor 调度状态机", () => {
     await vi.waitFor(() => expect(llm.calls.filter(isSummaryCall).length).toBeGreaterThanOrEqual(2))
     await vi.waitFor(() => expect(compactor.parked(session.id)).toBe(true))
 
-    // 同步压缩在过小的历史上执行（估算 < 黄线）→ declined 结局，
-    // 什么都没写：挂起成果仍是最新视图，不得被入口顺手清掉
+    // 同步压缩在过小的历史上执行（估算 < 黄线）→ declined 结局，什么都没写：挂起成果仍是最新视图，不得被入口顺手清掉
     const tiny = [newMessage(session.id, "user", [{ id: "btiny", type: "text", text: "小" }])]
     const out = await compactor.compact(session.id, tiny, "", config, () => ({ llm: llm.client, model: "m" }), { phase: "post-run" })
     expect(out.status).toBe("declined")

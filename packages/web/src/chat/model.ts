@@ -91,8 +91,7 @@ export interface RenderedMessage {
   blocks: RenderedBlock[]
   /** The assistant message was stopped (stopReason aborted): the half reply renders normally with an "interrupted" tail marker. */
   aborted?: boolean
-  /** 用户消息专用：这条消息来自某张 UI 卡的交互（按钮/表单）——气泡徽标与
-   * 卡片已选态反查的数据源。 */
+  /** 用户消息专用：这条消息来自某张 UI 卡的交互（按钮/表单）——气泡徽标与卡片已选态反查的数据源。 */
   uiAction?: UiActionRef
 }
 
@@ -145,15 +144,13 @@ export interface ChatState {
    */
   compacting?: boolean
   /**
-   * 进行中压缩的阶段（compaction.started 的 payload.phase）。manual 时取消按钮
-   * 不渲染（用户自己发起的压缩，取消语义不存在）；与 compacting 同生共死。
+   * 进行中压缩的阶段（compaction.started 的 payload.phase）。
+   * manual 时取消按钮不渲染（用户自己发起的压缩，取消语义不存在）；与 compacting 同生共死。
    */
   compactingPhase?: string
   /**
-   * 最近一次钩子失败（hook.failed）：用户 hook 一律 fail-open，run 不受影响，
-   * 但失败必须可见。保留最近一条，下一个 run 开始时清除
-   * （run.started，同 error 的过期节奏）；load 阶段的失败在 run 前到达，
-   * 会一直显示到下一次 run——正是"装载坏了"应有的持续性。
+   * 最近一次钩子失败（hook.failed）：用户 hook 一律 fail-open，run 不受影响，但失败必须可见。
+   * 保留最近一条，下一个 run 开始时清除（run.started，同 error 的过期节奏）；load 阶段的失败在 run 前到达，会一直显示到下一次 run——正是"装载坏了"应有的持续性。
    */
   hookFailure?: { hook: string; position: string; error: string } | null
 }
@@ -440,8 +437,7 @@ export function applyEvent(state: ChatState, event: AgentEvent): ChatState {
       if (event.payload.willRetry !== true) return state
       return { ...state, retryHint: {} }
     case "hook.failed":
-      // 钩子失败不伤 run（fail-open），但必须可见：保留最近一条供 ChatView
-      // 渲染警示行（run.started 清除，见 ChatState.hookFailure 注释）。
+      // 钩子失败不伤 run（fail-open），但必须可见：保留最近一条供 ChatView 渲染警示行（run.started 清除，见 ChatState.hookFailure 注释）。
       return { ...state, hookFailure: { hook: event.payload.hook, position: event.payload.position, error: event.payload.error } }
     case "message.created": {
       // Queue dequeue: a created event for a queued id drops the row — the

@@ -89,18 +89,11 @@ function loadCollapsedGroups(): Set<string> {
 /** 进行中的滚读任务（元素 → rAF id），移开时取消，WeakMap 不持有 DOM。 */
 const slideJobs = new WeakMap<HTMLElement, number>()
 
-/** 广告牌两圈文本之间的衔接间距（px），与 .session-title-run::after
- *  的 padding-left 保持一致。 */
+/** 广告牌两圈文本之间的衔接间距（px），与 .session-title-run::after 的 padding-left 保持一致。 */
 const MARQUEE_GAP = 48
 
-/** 会话行的悬停滚读，电子广告牌式：进入行时把标题层切成走马灯
- *  （正文 + ::after 的副本接尾），rAF 每帧按固定速度向左推进，
- *  滚过一个周期（正文宽 + 衔接间距）无缝回绕，持续循环直到鼠标
- *  移开；未溢出的标题不动。
- *  纯 JS 逐帧写 transform——不经过 transition / @keyframes 任一过渡
- *  机制（keyframes 里的 var() 与 hover 边缘的 transition 在部分引擎
- *  会冻结，自驱动没有引擎差异面）；外层窗口负责裁切，内层做位移，
- *  裁切线不跟着动。 */
+/** 会话行的悬停滚读，电子广告牌式：进入行时把标题层切成走马灯（正文 + ::after 的副本接尾），rAF 每帧按固定速度向左推进，滚过一个周期（正文宽 + 衔接间距）无缝回绕，持续循环直到鼠标移开；未溢出的标题不动。
+ *  纯 JS 逐帧写 transform——不经过 transition / @keyframes 任一过渡机制（keyframes 里的 var() 与 hover 边缘的 transition 在部分引擎会冻结，自驱动没有引擎差异面）；外层窗口负责裁切，内层做位移，裁切线不跟着动。 */
 function startTitleSlide(event: MouseEvent<HTMLButtonElement>): void {
   const el = event.currentTarget.querySelector<HTMLElement>(".session-title-text")
   if (el === null) return
@@ -113,8 +106,7 @@ function startTitleSlide(event: MouseEvent<HTMLButtonElement>): void {
   staticText.style.display = "none"
   run.style.display = "inline-block"
   run.style.transform = "translateX(0px)"
-  // 周期 = 正文宽 + 衔接间距；run 宽 = 2×正文 + 间距，减掉间距的一半
-  // 再除以二即得
+  // 周期 = 正文宽 + 衔接间距；run 宽 = 2×正文 + 间距，减掉间距的一半再除以二即得
   const period = run.getBoundingClientRect().width / 2 + MARQUEE_GAP / 2
   if (period <= 0) return
   const speed = 50 // px/s，广告牌的巡游速度

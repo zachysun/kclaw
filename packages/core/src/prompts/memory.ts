@@ -1,12 +1,10 @@
 /**
- * 长期记忆后台 LLM 调用的 system 提示词（使用方：memory/pipeline.ts 与
- * memory/daily.ts）。字段名必须与解析侧的校验逐字一致——模型只从提示词认识
- * JSON 结构，改任何字段描述两端必须一起改。
+ * 长期记忆后台 LLM 调用的 system 提示词（使用方：memory/pipeline.ts 与 memory/daily.ts）。
+ * 字段名必须与解析侧的校验逐字一致——模型只从提示词认识 JSON 结构，改任何字段描述两端必须一起改。
  */
 
-/** 提取器固定文案。字段名必须与 #extract 的校验逐字一致——模型
- *  只从这里认识 JSON 结构（2026-09-01 回归：旧文案未指名 op/file，真实模型
- *  交回 type 判别 + 缺 file，动作全被丢弃且不重试）。 */
+/** 提取器固定文案。
+ *  字段名必须与 #extract 的校验逐字一致——模型只从这里认识 JSON 结构（2026-09-01 回归：旧文案未指名 op/file，真实模型交回 type 判别 + 缺 file，动作全被丢弃且不重试）。 */
 export const EXTRACT_SYSTEM_PROMPT = [
   "你是长期记忆的情节提取器。输入是一段会话消息（每行一条）与该项目已有的主题线清单（MEMORY.md 表格）。",
   "只输出一个 JSON 对象：{\"actions\":[…]}，actions 里每个动作都是 JSON 对象，字段名固定如下：",
@@ -23,12 +21,10 @@ export const EXTRACT_SYSTEM_PROMPT = [
   "噪音（寒暄、与长期记忆无关的过程性内容）直接跳过。无值得记的内容输出 {\"actions\":[]}。只输出 JSON，不要输出任何其他文字。",
 ].join("\n")
 
-/** 沉淀器固定文案。字段名必须与 parseCognitionActions 的校验逐字一致
- *  （2026-09-01 回归：旧文案 "wiki:<name>" 记法诱导模型把名字嵌进 target）。
- *  2026-11-01 加准入门槛重写：旧文案唯一门槛是"宁小勿大"口号，且暗示了不存在的
- *  "落项目"选项（写入 scope 恒为 global），单项目情节被沉淀进 global 后常驻注入
- *  所有会话，新项目的回答会被旧项目带偏。新文案三类各设门槛：persona 只记倾向
- *  不断言、rule 需两次经历印证、wiki 排除单项目内容。 */
+/** 沉淀器固定文案。
+ *  字段名必须与 parseCognitionActions 的校验逐字一致（2026-09-01 回归：旧文案 "wiki:<name>" 记法诱导模型把名字嵌进 target）。
+ *  2026-11-01 加准入门槛重写：旧文案唯一门槛是"宁小勿大"口号，且暗示了不存在的"落项目"选项（写入 scope 恒为 global），单项目情节被沉淀进 global 后常驻注入所有会话，新项目的回答会被旧项目带偏。
+ *  新文案三类各设门槛：persona 只记倾向不断言、rule 需两次经历印证、wiki 排除单项目内容。 */
 export const CONSOLIDATE_SYSTEM_PROMPT = [
   "你负责维护用户的长期记忆。这次的任务：给你一条主题线（同一话题的一串对话记录）的全部记录，判断其中有没有值得写进\"全局认知\"的内容。",
   "全局认知是跨项目的长期记忆：一旦写入，用户之后所有项目的每次会话都会自动读到它，写错了会持续误导之后的助手。所以判断标准不是\"这段经历里有没有新东西\"，而是\"能从中得出换个项目依然成立的结论吗\"。多数主题线得不出，直接输出空 actions。",
@@ -51,9 +47,8 @@ export const CONSOLIDATE_SYSTEM_PROMPT = [
   "没有值得写的内容是常见结果，直接输出 {\"actions\":[]}。只输出 JSON，不要输出任何其他文字。",
 ].join("\n")
 
-/** 日报生成器固定文案。字段名必须与 parseDailyCards 的校验逐字一致
- *  （kind 四值、title/body/opener、visual；visual 内的组件形状与
- *  protocol/ui-cards.ts 的 UI Card DSL 逐字一致，改动两端一起改）。 */
+/** 日报生成器固定文案。
+ *  字段名必须与 parseDailyCards 的校验逐字一致（kind 四值、title/body/opener、visual；visual 内的组件形状与 protocol/ui-cards.ts 的 UI Card DSL 逐字一致，改动两端一起改）。 */
 export const DAILY_SYSTEM_PROMPT = [
   "你负责生成项目的日报。输入是该项目一段窗内的全部会话消息：按会话分段，段头标了会话名，每行一条（user 行是用户、assistant 行是助手、→ 开头是工具调用、⇐ 开头是工具结果）。",
   "把这段经历整理成给用户本人看的回顾卡片。只输出一个 JSON 对象：{\"cards\":[…]}，每张卡片的字段固定如下：",

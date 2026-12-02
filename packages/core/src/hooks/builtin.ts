@@ -84,9 +84,8 @@ export interface BuiltinHookDeps {
   runLlm: LlmClient
   model: string
   /**
-   * 后台调用的模型通道（autoname/压缩摘要等后台 LLM 调用）：extractModel 解析链，
-   * daemon 注入（与记忆提取同源）。默认回退 {runLlm, model} 主模型对——
-   * 裸引擎测试与旧组装无需接线。
+   * 后台调用的模型通道（autoname/压缩摘要等后台 LLM 调用）：extractModel 解析链，daemon 注入（与记忆提取同源）。
+   * 默认回退 {runLlm, model} 主模型对——裸引擎测试与旧组装无需接线。
    */
   resolveExtractLlm?: () => { llm: LlmClient; model: string }
   /**
@@ -128,8 +127,7 @@ export interface BuiltinHookDeps {
   /** 本次 run 技能扫描的目录名集合（skill-follow-check 粗查的 /记号 匹配集）。 */
   skillNames?: readonly string[]
   /**
-   * 技能进化的调度记录（提案制）：在位且 config.skills.evolution 开启时，
-   * skill-follow-check（run-after 40）做零成本粗查，卷入技能才排空闲检查。
+   * 技能进化的调度记录（提案制）：在位且 config.skills.evolution 开启时，skill-follow-check（run-after 40）做零成本粗查，卷入技能才排空闲检查。
    */
   skillsEvolution?: SkillEvolutionScheduleBook
   /**
@@ -156,8 +154,8 @@ interface HookRuntime extends BuiltinHookDeps {
 }
 
 /**
- * 后台调用模型 resolver：优先走 extractModel 通道，未接线回退主模型对。autoname
- * 与五个压缩钩子共用，保证"后台调用"的模型选择只有一个出处。
+ * 后台调用模型 resolver：优先走 extractModel 通道，未接线回退主模型对。
+ * autoname 与五个压缩钩子共用，保证"后台调用"的模型选择只有一个出处。
  */
 function extractLlmResolver(rt: HookRuntime): () => { llm: LlmClient; model: string } {
   return rt.resolveExtractLlm ?? (() => ({ llm: rt.runLlm, model: rt.model }))
@@ -265,8 +263,7 @@ const BUILTIN_HOOK_SPECS: ReadonlyArray<AnyBuiltinHookSpec> = [
       return ({ messages, currentUserText }) => {
         // Implicit wrap of named skills: only the provider view is rewritten —
         // persistence, events and the chat bubble keep the user's raw text.
-        // 锚定本轮消息文本：steer 插话后"最后一条 user"是插话，按内容匹配
-        // 才不会把插话替换掉。
+        // 锚定本轮消息文本：steer 插话后"最后一条 user"是插话，按内容匹配才不会把插话替换掉。
         return llmUserText === undefined
           ? undefined
           : withLastUserText(messages, llmUserText, currentUserText)
@@ -312,11 +309,9 @@ const BUILTIN_HOOK_SPECS: ReadonlyArray<AnyBuiltinHookSpec> = [
     makeHandler: (rt) => {
       const { compactor, sessionId, signal, sessions, contextOverhead, waterlines, config, runLlm, model } = rt
       return () => {
-        // 实现档门：预压线是五条阈值线体系的动作，single/off 档不触发
-        //（single 的检查位在 pre-request；off 不压缩）。
+        // 实现档门：预压线是五条阈值线体系的动作，single/off 档不触发（single 的检查位在 pre-request；off 不压缩）。
         if (resolveCompactStrategy(config.sessions) !== "waterline") return
-        // 预压线（ahead ≤ 估算占用 < 红线）且没有进行中的压缩、无暂存成果时，在后台启动
-        // 压缩：不阻塞下一次请求，成果由后续迭代边界应用（mid-run-panic）。
+        // 预压线（ahead ≤ 估算占用 < 红线）且没有进行中的压缩、无暂存成果时，在后台启动压缩：不阻塞下一次请求，成果由后续迭代边界应用（mid-run-panic）。
         // 占用已达红线的场景交给 mid-run-panic 的同步路径。
         if (compactor.cancelled(sessionId) || signal.aborted) return
         const history = sessions.readMessages(sessionId)
@@ -395,9 +390,8 @@ const BUILTIN_HOOK_SPECS: ReadonlyArray<AnyBuiltinHookSpec> = [
     makeHandler: (rt) => {
       const { compactor, sessionId, sessions, contextOverhead, waterlines, config, signal, compactionAfter } = rt
       return async () => {
-        // 实现档门：只有 single 档走这里（waterline 的判定在 compaction-check
-        // 三个阈值线钩子，off 不压缩）。首次请求之前没有其它压缩检查点——
-        // 这就是 single 的全部触发面（评测消融的朴素档：一条线、一种动作）。
+        // 实现档门：只有 single 档走这里（waterline 的判定在 compaction-check 三个阈值线钩子，off 不压缩）。
+        // 首次请求之前没有其它压缩检查点——这就是 single 的全部触发面（评测消融的朴素档：一条线、一种动作）。
         if (resolveCompactStrategy(config.sessions) !== "single") return null
         if (compactor.cancelled(sessionId) || signal.aborted) return null
         const overhead = contextOverhead()
@@ -425,16 +419,13 @@ const BUILTIN_HOOK_SPECS: ReadonlyArray<AnyBuiltinHookSpec> = [
     makeHandler: (rt) => {
       const { compactor, sessionId, sessions, config, runLlm, model, signal, contextOverhead, waterlines, compactionAfter } = rt
       return async () => {
-        // 实现档门：off 不执行任何压缩（含溢出急救——"不压缩"就是这个语义）；
-        // single 保留急救作兜底（触发判定失手、provider 真的拒了请求时的最后防线，
-        // 只在溢出这一错误恢复路径上开火，不会造成多余的压缩）。
+        // 实现档门：off 不执行任何压缩（含溢出急救——"不压缩"就是这个语义）；single 保留急救作兜底（触发判定失手、provider 真的拒了请求时的最后防线，只在溢出这一错误恢复路径上开火，不会造成多余的压缩）。
         if (resolveCompactStrategy(config.sessions) === "off") return null
         // No watermark check — "it already overflowed" is a fact. Abort after
         // the await → null (the resend would be torn down at the next
         // checkpoint anyway).
-        // 急救撞上正在进行的后台压缩：abortInFlight 掐掉它并等其退出（单压缩不变量；成果
-        // 丢弃——原文无损，下次重压），再立即同步急救。救援路径不等摘要慢慢
-        // 执行完；不用 cancel()——它的取消标记会压制紧随其后的急救 auto()。
+        // 急救撞上正在进行的后台压缩：abortInFlight 掐掉它并等其退出（单压缩不变量；成果丢弃——原文无损，下次重压），再立即同步急救。
+        // 救援路径不等摘要慢慢执行完；不用 cancel()——它的取消标记会压制紧随其后的急救 auto()。
         if (compactor.hasInFlight(sessionId)) {
           compactor.abortInFlight(sessionId)
           await compactor.waitForSettled(sessionId)
@@ -491,10 +482,8 @@ const BUILTIN_HOOK_SPECS: ReadonlyArray<AnyBuiltinHookSpec> = [
     makeHandler: (rt) => {
       const { compactor, sessionId, signal, sessions, config, runLlm, model, waterlines, contextOverhead, compactionAfter } = rt
       return async () => {
-        // 执行挂起的 /compact（会话忙时登记的）：在自动收尾压缩之前执行——
-        // 用户显式意图优先，压完占用落回，自动收尾检查自然不再触发。
-        // 不做忙碌/排队检查（收尾链时刻必然不忙；运行期间排队的消息等下一条
-        // 出队，与压缩无关）。
+        // 执行挂起的 /compact（会话忙时登记的）：在自动收尾压缩之前执行——用户显式意图优先，压完占用落回，自动收尾检查自然不再触发。
+        // 不做忙碌/排队检查（收尾链时刻必然不忙；运行期间排队的消息等下一条出队，与压缩无关）。
         if (!compactor.hasDeferredManual(sessionId)) return
         if (compactor.hasInFlight(sessionId)) await compactor.waitForSettled(sessionId, signal)
         const deferred = compactor.takeDeferredManual(sessionId)
@@ -527,10 +516,9 @@ const BUILTIN_HOOK_SPECS: ReadonlyArray<AnyBuiltinHookSpec> = [
         // user-cancelled compaction for this run.
         if (runOutcome.stopReason === "aborted" || runOutcome.stopReason === "error" || compactor.cancelled(sessionId)) return
         if (compactor.hasInFlight(sessionId)) {
-          // 收尾撞上正在进行的后台压缩（预压没执行完 run 就结束了）：等它完成再判断——绝不
-          // 并发第二个压缩。等待后走正常判断（auto 内部的活跃段细判自适应）。
-          // 循环已结束，挂起视图没有"下一次请求"可应用，取走丢弃——元数据
-          // 已携带同一成果，下一次运行从 meta 读到它。
+          // 收尾撞上正在进行的后台压缩（预压没执行完 run 就结束了）：等它完成再判断——绝不并发第二个压缩。
+          // 等待后走正常判断（auto 内部的活跃段细判自适应）。
+          // 循环已结束，挂起视图没有"下一次请求"可应用，取走丢弃——元数据已携带同一成果，下一次运行从 meta 读到它。
           await compactor.waitForSettled(sessionId, signal)
           compactor.takeParked(sessionId)
         }
@@ -577,8 +565,8 @@ const BUILTIN_HOOK_SPECS: ReadonlyArray<AnyBuiltinHookSpec> = [
     makeHandler: (rt) => {
       const { childRun, config, skillsEvolution, skillNames, sessionId } = rt
       return () => {
-        // 与记忆 follow 判定同向：子会话不排检查（记忆隔离）。子会话的增量
-        // 不会被漏看——粗查读的是全项目各会话的未处理增量（含子会话）。
+        // 与记忆 follow 判定同向：子会话不排检查（记忆隔离）。
+        // 子会话的增量不会被漏看——粗查读的是全项目各会话的未处理增量（含子会话）。
         if (childRun) return
         const gate = resolveEvolutionGate(config)
         if (skillsEvolution === undefined || !gate.enabled || gate.idleMinutes <= 0) return

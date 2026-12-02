@@ -13,9 +13,7 @@ export interface DailyCardOption {
   opener: string
 }
 
-/** 一张日报卡片：一段一事；visual 是可选展示块——ui_render DSL 的只读
- *  子集（stat 数字对 / quote 原文 / list 清单 / chart / timeline / table
- *  等，容器类不允许），复用 ui-render 的校验器，形状与工具产物永不分叉。 */
+/** 一张日报卡片：一段一事；visual 是可选展示块——ui_render DSL 的只读子集（stat 数字对 / quote 原文 / list 清单 / chart / timeline / table 等，容器类不允许），复用 ui-render 的校验器，形状与工具产物永不分叉。 */
 export interface DailyCard {
   kind: DailyCardKind
   title: string
@@ -80,14 +78,11 @@ export function dailyFilePath(projectDir: string, date: string): string {
 }
 
 /**
- * 日报卡片解析（宽容原则，同提取/沉淀）：剥代码围栏 + JSON.parse + 逐卡
- * 字段校验，非法卡丢弃记日志；visual 数组逐个经 ui-render 的校验器
- * （validateUiDisplayCard），非法组件丢弃、卡片本体照常保留。超出上限的
- * 卡截断。整体不合法返回空数组。字段名与 DAILY_SYSTEM_PROMPT 的约定逐字
- * 一致；visual 内的组件形状与 ui_render 的 DSL 逐字一致（单一正本）。
- * 围栏剥离与 JSON.parse 的前奏与提取/沉淀两处同形（第三份）：三处共用的
- * 只有这两行，后面的逐条校验各管各的字段域，抽共享 helper 的扩散面大于
- * 收益，故保留重复（AGENTS 原则 7）。
+ * 日报卡片解析（宽容原则，同提取/沉淀）：剥代码围栏 + JSON.parse + 逐卡字段校验，非法卡丢弃记日志；visual 数组逐个经 ui-render 的校验器（validateUiDisplayCard），非法组件丢弃、卡片本体照常保留。
+ * 超出上限的卡截断。
+ * 整体不合法返回空数组。
+ * 字段名与 DAILY_SYSTEM_PROMPT 的约定逐字一致；visual 内的组件形状与 ui_render 的 DSL 逐字一致（单一正本）。
+ * 围栏剥离与 JSON.parse 的前奏与提取/沉淀两处同形（第三份）：三处共用的只有这两行，后面的逐条校验各管各的字段域，抽共享 helper 的扩散面大于收益，故保留重复（AGENTS 原则 7）。
  */
 export function parseDailyCards(raw: string, log: (m: string) => void): DailyCard[] {
   let text = raw.trim()
@@ -120,8 +115,7 @@ export function parseDailyCards(raw: string, log: (m: string) => void): DailyCar
       }
     }
     const card: DailyCard = { kind: x.kind as DailyCardKind, title: x.title, body: x.body, options }
-    // visual：逐个经 ui-render 校验器（非法抛 ToolError → 丢弃记日志），
-    // 容器类被 insideContainer 规则天然拒绝；封顶 VISUAL_LIMIT 个。
+    // visual：逐个经 ui-render 校验器（非法抛 ToolError → 丢弃记日志），容器类被 insideContainer 规则天然拒绝；封顶 VISUAL_LIMIT 个。
     if (Array.isArray(x.visual)) {
       const visual: UIDisplayCard[] = []
       for (const v of x.visual) {

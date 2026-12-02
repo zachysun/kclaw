@@ -73,8 +73,7 @@ export interface ComposerProps {
    */
   onDraftChange?: () => void
   /**
-   * 单次预填种子（daily 卡片的展开选项点击后传入）：非空时写进草稿并回调
-   * onSeedConsumed 清除；不自动发送，用户可改可发。
+   * 单次预填种子（daily 卡片的展开选项点击后传入）：非空时写进草稿并回调 onSeedConsumed 清除；不自动发送，用户可改可发。
    */
   draftSeed?: string | null
   onSeedConsumed?: () => void
@@ -87,16 +86,14 @@ export function Composer({ onSend, onHelpRequest, onEscape, extraCommands, menti
   const [dismissed, setDismissed] = useState(false)
   const [sel, setSel] = useState(0)
 
-  // 单次预填种子：daily 卡片的展开选项把开场文案带进新会话的输入框，
-  // 消费一次即清（onSeedConsumed 让 App 侧置 null，空值不动草稿）。
+  // 单次预填种子：daily 卡片的展开选项把开场文案带进新会话的输入框，消费一次即清（onSeedConsumed 让 App 侧置 null，空值不动草稿）。
   useEffect(() => {
     if (draftSeed === undefined || draftSeed === null || draftSeed === "") return
     setDraft(draftSeed)
     onSeedConsumed?.()
   }, [draftSeed, onSeedConsumed])
 
-  // 建议菜单候选（斜杠命令与 @ 文件指定共用一个抽屉）：正在输入的最后一个词
-  // 以 / 开头出命令、以 @ 开头出工作区文件，首字符互斥所以两类不同时出现。
+  // 建议菜单候选（斜杠命令与 @ 文件指定共用一个抽屉）：正在输入的最后一个词以 / 开头出命令、以 @ 开头出工作区文件，首字符互斥所以两类不同时出现。
   const slashItems = dismissed ? [] : slashCompletions(draft, "web", extraCommands)
   const fileItems =
     dismissed || mentionFiles === undefined || mentionFiles.length === 0
@@ -147,8 +144,7 @@ export function Composer({ onSend, onHelpRequest, onEscape, extraCommands, menti
       setDraft("")
       return
     }
-    // 发送被拒（连接断开、附件仍在上传）时保留草稿：文本是用户重新出发的
-    // 起点，不清空（交互契约：提交失败保留已输入内容）。
+    // 发送被拒（连接断开、附件仍在上传）时保留草稿：文本是用户重新出发的起点，不清空（交互契约：提交失败保留已输入内容）。
     if (!onSend(text)) return
     setDraft("")
   }
@@ -169,8 +165,7 @@ export function Composer({ onSend, onHelpRequest, onEscape, extraCommands, menti
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    // Enter=发送，Shift+Enter=换行：textarea 的 Enter 默认插换行符，一律拦下
-    // 改走发送；带 Shift 时不拦，落到原生换行。
+    // Enter=发送，Shift+Enter=换行：textarea 的 Enter 默认插换行符，一律拦下改走发送；带 Shift 时不拦，落到原生换行。
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault()
       // While the menu is open, Enter ACCEPTS the highlighted suggestion —

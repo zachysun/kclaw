@@ -334,9 +334,8 @@ describe("ChatPanel", () => {
       pushFrame(h.sockets[0]!, ev("memory.written", { path: "persona.md", kind: "persona", scope: "global" }))
     })
     expect(h.container.querySelector('[data-testid="chat-notice"]')).not.toBeNull()
-    // 切到另一个会话：上一条会话的通知不属于新语境，随视图一起清掉。真实
-    // App 切会话会换一个新的 per-session ws client（复用旧 client 会被重连
-    // 循环当成断线，重新连上后设"已重连"通知）。
+    // 切到另一个会话：上一条会话的通知不属于新语境，随视图一起清掉。
+    // 真实 App 切会话会换一个新的 per-session ws client（复用旧 client 会被重连循环当成断线，重新连上后设"已重连"通知）。
     await act(async () => {
       h.root.render(
         <ChatPanel sessionId="s2" api={h.apiProp} ws={h.createWs()} createWs={h.createWs} initialMessages={[]} onCreateSession={async () => {}} onOpenSessions={() => {}} />,
@@ -646,8 +645,7 @@ describe("ChatPanel", () => {
       ;(h.container.querySelector('button[data-testid="send-button"]') as HTMLButtonElement).click()
     })
     await flush()
-    // 压缩中（忙会话）发送：无一次性 notice、无乐观气泡——消息从第一帧起就
-    // 是本地列表行（Master 2026-08-30 第二轮），ack/queued 到达后原地转正。
+    // 压缩中（忙会话）发送：无一次性 notice、无乐观气泡——消息从第一帧起就是本地列表行（Master 2026-08-30 第二轮），ack/queued 到达后原地转正。
     expect(h.container.querySelector('[data-testid="chat-notice"]')).toBeNull()
     expect(h.container.querySelectorAll('[data-testid="msg-user"]')).toHaveLength(0)
     const row = h.container.querySelector('[data-testid="queue-row"]')
@@ -1194,8 +1192,7 @@ describe("ChatPanel", () => {
   })
 
   it("fills a cross-client empty-text row by resyncing GET /queue", async () => {
-    // 别的客户端（CLI/另一浏览器）排队的消息：message.queued 载荷不带文本，
-    // 本端写入空文本行 → 自动拉一次队列快照把文本补上。
+    // 别的客户端（CLI/另一浏览器）排队的消息：message.queued 载荷不带文本，本端写入空文本行 → 自动拉一次队列快照把文本补上。
     const h = await mount()
     ;(h.api.get as ReturnType<typeof vi.fn>).mockImplementation(async (path: string) => {
       if (path.endsWith("/queue")) return [{ messageId: "q9", disposition: "wait", text: "CLI 发的排队消息" }]
@@ -1325,8 +1322,7 @@ describe("ChatPanel skill slash commands", () => {
       const menu = h.container.querySelector('[data-testid="slash-menu"]')
       expect(menu?.textContent).toContain("/test")
 
-      // 提交 /test <要求>：send_message 帧原文直发——隐式包装在 daemon 侧，
-      // 气泡/轨迹所见即所发（Master 2026-09-03）
+      // 提交 /test <要求>：send_message 帧原文直发——隐式包装在 daemon 侧，气泡/轨迹所见即所发（Master 2026-09-03）
       await sendText(h, "/test 把 README 翻译成英文")
       const frame = JSON.parse(h.sockets[0]!.sent.at(-1)!) as { type?: string; text?: string }
       expect(frame).toMatchObject({
@@ -1487,8 +1483,7 @@ describe("ChatPanel pending cards", () => {
       // chart 是提问卡：可点追问，但决策计数不含它。
       expect(strip?.textContent).not.toContain("趋势")
 
-      // 点卡片上的"批准"：帧带 uiAction 来源与统一前缀模板；本地立即置灰，
-      // 聚合条随之消失（无需等 message.created）。
+      // 点卡片上的"批准"：帧带 uiAction 来源与统一前缀模板；本地立即置灰，聚合条随之消失（无需等 message.created）。
       const btn = [...h.container.querySelectorAll('[data-testid="blk-ui-card"] button')]
         .find((b) => b.textContent === "批准") as HTMLButtonElement
       await drive(() => btn.click())
@@ -1548,8 +1543,7 @@ describe("ChatPanel pending cards", () => {
       await drive(() => btn.click())
       expect(btn.disabled).toBe(true)
       expect(h.container.querySelector('[data-testid="pending-bar"]')).toBeNull()
-      // daemon 拒绝（子会话只读、队列满等）：错误帧回滚乐观气泡的同时清掉
-      // 本地已选态——卡片恢复可点，聚合条恢复显示。
+      // daemon 拒绝（子会话只读、队列满等）：错误帧回滚乐观气泡的同时清掉本地已选态——卡片恢复可点，聚合条恢复显示。
       pushFrame(h.sockets[0]!, { type: "error", message: "子会话只读，拒绝用户消息" })
       await flush()
       const btnAfter = [...h.container.querySelectorAll('[data-testid="blk-ui-card"] button')]
@@ -1565,9 +1559,7 @@ describe("ChatPanel pending cards", () => {
   it("a click on a dead socket rolls the pick back and surfaces the notice", async () => {
     const h = await mount({ initialMessages: uiMessages() })
     try {
-      // socket 已关而客户端尚未感知（opened 置位后 send 直通浏览器句柄，
-      // CLOSING/CLOSED 态抛 InvalidStateError）：决策点击必须回滚并通知，
-      // 不能停在"已选择"的假拍板态。
+      // socket 已关而客户端尚未感知（opened 置位后 send 直通浏览器句柄，CLOSING/CLOSED 态抛 InvalidStateError）：决策点击必须回滚并通知，不能停在"已选择"的假拍板态。
       h.sockets[0]!._open = false
       const btn = [...h.container.querySelectorAll('[data-testid="blk-ui-card"] button')]
         .find((b) => b.textContent === "批准") as HTMLButtonElement

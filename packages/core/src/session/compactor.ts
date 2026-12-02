@@ -91,9 +91,8 @@ export type CompactionOutcome =
 export class Compactor {
   readonly #deps: CompactorDeps
   /**
-   * 每会话压缩取消标记：cancel() 写入，压制本次运行内的
-   * 全部自动压缩（中途/收尾/后台预压）；每次 run 开头 clearCancelled——取消
-   * 只作用于当时那次运行，新运行从干净状态恢复。手动压缩不受压制。
+   * 每会话压缩取消标记：cancel() 写入，压制本次运行内的全部自动压缩（中途/收尾/后台预压）；每次 run 开头 clearCancelled——取消只作用于当时那次运行，新运行从干净状态恢复。
+   * 手动压缩不受压制。
    */
   readonly #cancelled = new Set<string>()
   /** 每会话进行中的压缩 controller：cancel()/abortInFlight() 掐它；finally 清理并放行等待者。 */
@@ -117,11 +116,8 @@ export class Compactor {
   }
 
   /**
-   * 取消自动压缩：abort 进行中的压缩 controller（compact 的
-   * 取消分支吞掉中止，发 completed result:"cancelled"），同时写取消标记——
-   * 本次 run 内后续的中途/收尾/后台压缩钩子据此直接跳过；标记在下一次 run
-   * 开头清除，新运行恢复正常压缩。返回：调用时刻是否存在进行中的压缩（false =
-   * 没什么可掐，但标记仍写入，压制本次运行内尚未发生的自动压缩）。
+   * 取消自动压缩：abort 进行中的压缩 controller（compact 的取消分支吞掉中止，发 completed result:"cancelled"），同时写取消标记——本次 run 内后续的中途/收尾/后台压缩钩子据此直接跳过；标记在下一次 run 开头清除，新运行恢复正常压缩。
+   * 返回：调用时刻是否存在进行中的压缩（false = 没什么可掐，但标记仍写入，压制本次运行内尚未发生的自动压缩）。
    */
   cancel(sessionId: string): boolean {
     this.#cancelled.add(sessionId)
@@ -137,10 +133,9 @@ export class Compactor {
   }
 
   /**
-   * 掐掉进行中的压缩但**不写取消标记**：溢出急救专用的清场——cancel() 的标记
-   * 会压制紧随其后的急救 auto()（它开工前先查标记），等于急救自堵。被掐的
-   * 压缩走取消分支（completed result:"cancelled"），不写任何数据。返回调用
-   * 时刻是否存在进行中的压缩。
+   * 掐掉进行中的压缩但**不写取消标记**：溢出急救专用的清场——cancel() 的标记会压制紧随其后的急救 auto()（它开工前先查标记），等于急救自堵。
+   * 被掐的压缩走取消分支（completed result:"cancelled"），不写任何数据。
+   * 返回调用时刻是否存在进行中的压缩。
    */
   abortInFlight(sessionId: string): boolean {
     const ctrl = this.#inFlight.get(sessionId)
@@ -156,9 +151,7 @@ export class Compactor {
 
   /**
    * 登记本会话最近一次主 run 的请求形状（run 组装在 runAgent 之前调用）。
-   * 同会话的下一次压缩据此重建与主请求一致的前缀（R6）；压缩前的 run
-   * 一定已登记过——同会话的压缩触发点全部挂载在 run 组装的钩子链上，手动
-   * /compact 是唯一例外（无快照时退回独立请求形状）。
+   * 同会话的下一次压缩据此重建与主请求一致的前缀（R6）；压缩前的 run 一定已登记过——同会话的压缩触发点全部挂载在 run 组装的钩子链上，手动/compact 是唯一例外（无快照时退回独立请求形状）。
    */
   registerPrefix(sessionId: string, prefix: RunPrefix): void {
     this.#prefixes.set(sessionId, prefix)
@@ -233,9 +226,7 @@ export class Compactor {
   }
 
   /**
-   * 非阻塞启动一次后台压缩（预压线触发）：登记为进行中（kind "background"）后
- * 立即返回，摘要调用在后台进行——不接 run 的中止信号（用户取消运行时它
- * 照常执行完毕，成果写入元数据，下次运行受益；daemon 退出掐断它等于没发生）。
+   * 非阻塞启动一次后台压缩（预压线触发）：登记为进行中（kind "background"）后立即返回，摘要调用在后台进行——不接 run 的中止信号（用户取消运行时它照常执行完毕，成果写入元数据，下次运行受益；daemon 退出掐断它等于没发生）。
    * 成功后成果挂起（takeParked 由下一次迭代边界应用）；失败等于没发生。
    * 返回是否真的启动了（已取消/已有进行中的压缩/已有挂起成果 → false）。
    */
@@ -274,12 +265,9 @@ export class Compactor {
 
   /**
    * 自动压缩组装：中途钩子、超限钩子与收尾压缩共用。
-   * 独立 AbortController 登记 #inFlight（cancel 掐它），并监听
-   * run 的 signal——run 中止顺带掐压缩；finally 清理。取消标记或 run signal 已
-   * 中止时不开工，回答 cancelled（三路统一入口，manual 路径不经此——
-   * emergency 因此永远不会与 manual 组合）。压缩结论原样转发 compact() 的
-   * CompactionOutcome：applied/declined/failed/cancelled 四值具名，触发钩子
-   * 据此分支、compaction-after 链据此如实转发，不再从 null 里猜。
+   * 独立 AbortController 登记 #inFlight（cancel 掐它），并监听 run 的 signal——run 中止顺带掐压缩；finally 清理。
+   * 取消标记或 run signal 已中止时不开工，回答 cancelled（三路统一入口，manual 路径不经此——emergency 因此永远不会与 manual 组合）。
+   * 压缩结论原样转发 compact() 的 CompactionOutcome：applied/declined/failed/cancelled 四值具名，触发钩子据此分支、compaction-after 链据此如实转发，不再从 null 里猜。
    */
   async auto(
     sessionId: string,
@@ -349,29 +337,20 @@ export class Compactor {
     const manual = opts.manual === true
     const emergency = opts.emergency === true
     const background = opts.background === true
-    // 急救豁免黄线细判：溢出发生时"已经爆了"就是事实——尤其压缩后
-    // 首请求里 active 没有 assistant 锚点，system/工具定义开销全漏计，估算会明显
-    // 偏低，按黄线拦截会静默放弃急救、run 直接以 error 收场。急救只跳过触发判断，
-    // 后续流程（两次摘要调用、meta 写入、审计、事件）与普通压缩完全一致。
-    // 后台压缩同样豁免：预压线（0.75）低于黄线（0.80），黄线细判会把整个预压
-    // 区间的后台压缩静默拦掉，预压形同虚设。
-    // single 档同样豁免：它的触发判定由 pre-request 检查位（single 自己的
-    // 阈值线）做出，这里再细判一道会出现"检查位说要压、压缩器说不压"——
-    // single 压缩被静默拦掉（评测消融的自变量失真）。
-    // 这里的黄线判定走活跃段口径：budget细判发生在边界切出之后，若压缩会留下的
-    // 部分没过线，压了也无收益——放弃且什么都不丢（收尾钩子的门槛判定则是
-    // 全量历史口径，两处口径差异是承重设计，见 waterlines 模块说明）。
+    // 急救豁免黄线细判：溢出发生时"已经爆了"就是事实——尤其压缩后首请求里 active 没有 assistant 锚点，system/工具定义开销全漏计，估算会明显偏低，按黄线拦截会静默放弃急救、run 直接以 error 收场。
+    // 急救只跳过触发判断，后续流程（两次摘要调用、meta 写入、审计、事件）与普通压缩完全一致。
+    // 后台压缩同样豁免：预压线（0.75）低于黄线（0.80），黄线细判会把整个预压区间的后台压缩静默拦掉，预压形同虚设。
+    // single 档同样豁免：它的触发判定由 pre-request 检查位（single 自己的阈值线）做出，这里再细判一道会出现"检查位说要压、压缩器说不压"——single 压缩被静默拦掉（评测消融的自变量失真）。
+    // 这里的黄线判定走活跃段口径：budget细判发生在边界切出之后，若压缩会留下的部分没过线，压了也无收益——放弃且什么都不丢（收尾钩子的门槛判定则是全量历史口径，两处口径差异是承重设计，见 waterlines 模块说明）。
     if (strategy !== "single" && !manual && !emergency && !background && !waterlines.exceedsActiveSpan("at", estimateContextTokens(active, userText, opts.overheadTokens))) {
       return { status: "declined" }
     }
 
-    // 边界目标占比：single 档用自己的目标键（评测消融的自变量），
-    // 其余档位用阈值线体系的目标线。
+    // 边界目标占比：single 档用自己的目标键（评测消融的自变量），其余档位用阈值线体系的目标线。
     const targetRatio = strategy === "single" ? resolveSingleLines(config, budget).targetRatio : waterlines.targetRatio
     let boundary = chooseBoundary(active, { budget, targetRatio })
     if (boundary === undefined && emergency) {
-      // budget细判不可信时 chooseBoundary 可能切不出边界——强制退守最小可行
-      // 上下文：只保留最近一轮用户轮次（emergencyBoundary）。
+      // budget细判不可信时 chooseBoundary 可能切不出边界——强制退守最小可行上下文：只保留最近一轮用户轮次（emergencyBoundary）。
       const forced = emergencyBoundary(active)
       if (forced !== undefined) boundary = { keepFrom: forced }
     }
@@ -391,19 +370,15 @@ export class Compactor {
       trigger: manual ? "manual" : phase === "in-run" ? "in-run" : "auto",
     }, { sessionId }))
 
-    // 后台调用的模型通道：摘要调用走 resolveLlm（extractModel 命中条目走条目端点），
-    // 声明后才解析——declined 路径零成本。
+    // 后台调用的模型通道：摘要调用走 resolveLlm（extractModel 命中条目走条目端点），声明后才解析——declined 路径零成本。
     const { llm: runLlm, model } = resolveLlm()
 
     try {
       const seg = active.slice(0, boundary.keepFrom)
       const focusLine = opts.focus === undefined ? "" : `\n\n用户特别要求重点保留：${opts.focus}`
-      // R6 前缀复用：主 run 的请求形状（model 匹配时）让段摘要请求与主请求
-      // 共享 system/tools/消息前缀，命中会话缓存（E3 实测省约 84% 输入）。
-      // seg 以全原文渲染（不带省略 opts——省略判定随输入集漂移会破坏字节
-      // 对齐，且摘要器本就该看到完整输出）；已有压缩视图时带同款注入项，
-      // 与主请求的最前端逐字节一致。手动压缩无快照、或摘要模型换了条目时
-      // 退回独立请求形状（独立 system、无 tools）。
+      // R6 前缀复用：主 run 的请求形状（model 匹配时）让段摘要请求与主请求共享 system/tools/消息前缀，命中会话缓存（E3 实测省约 84% 输入）。
+      // seg 以全原文渲染（不带省略 opts——省略判定随输入集漂移会破坏字节对齐，且摘要器本就该看到完整输出）；已有压缩视图时带同款注入项，与主请求的最前端逐字节一致。
+      // 手动压缩无快照、或摘要模型换了条目时退回独立请求形状（独立 system、无 tools）。
       const prefix = this.#prefixes.get(sessionId)
       const reuse = prefix !== undefined && prefix.model === model ? prefix : undefined
       const summaryView: ActiveSummary | undefined = prev === undefined ? undefined : { upto: prev.upto, top: prev.top }

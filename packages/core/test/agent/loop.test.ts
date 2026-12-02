@@ -417,8 +417,7 @@ describe("runAgent llm-before（LLM 执行前的模型视图改写钩子）", ()
     )
     expect(requests).toHaveLength(2)
     for (const req of requests) {
-      // 第二轮的末条已是 tool 消息——钩子每轮都拿到完整列表，用户消息那份
-      // 始终是改写后的文本。
+      // 第二轮的末条已是 tool 消息——钩子每轮都拿到完整列表，用户消息那份始终是改写后的文本。
       const user = req.messages.find((m) => m.role === "user") as { content: string }
       expect(user.content).toBe("wrapped")
     }

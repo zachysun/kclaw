@@ -1,6 +1,5 @@
 /**
- * Composer 单次预填种子（daily 展开选项）测试：draftSeed 非空写进草稿并
- * 回调 onSeedConsumed；清除后（null）不再动草稿，用户可改可发。
+ * Composer 单次预填种子（daily 展开选项）测试：draftSeed 非空写进草稿并回调 onSeedConsumed；清除后（null）不再动草稿，用户可改可发。
  */
 import { describe, it, expect, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"

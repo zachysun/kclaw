@@ -71,8 +71,7 @@ describe("toProviderMessages", () => {
   })
 
   it("replay also covers the note-rendered bytes (marker wins over parts.join)", () => {
-    // 当轮发送时 skill-wrap 的整体替换会把 note 渲染行顶掉；历史重放必须
-    // 复现同一字节，否则缓存前缀在第二轮起断裂。
+    // 当轮发送时 skill-wrap 的整体替换会把 note 渲染行顶掉；历史重放必须复现同一字节，否则缓存前缀在第二轮起断裂。
     const m = newMessage("s", "user", [
       { id: "blk_1", type: "text", text: "看 @a.ts" },
       { id: "blk_2", type: "note", kind: "memory", text: "用户在上海" },
@@ -248,8 +247,7 @@ describe("toProviderMessages tool-result eviction", () => {
       const tools = out.filter((m) => m.role === "tool")
       expect(tools.every((m) => !m.content.includes("已省略"))).toBe(true)
     }
-    // 省略线照旧：budget装不下的旧结果仍以占位符发送（GUARANTEED_TOOL_RESULTS
-    // 保底最新的两条，其余被budget省略）。
+    // 省略线照旧：budget装不下的旧结果仍以占位符发送（GUARANTEED_TOOL_RESULTS 保底最新的两条，其余被budget省略）。
     const budgeted = toProviderMessages(msgs, { toolResultKeep: 0, tokenBudget: 1 })
     const budgetTools = budgeted.filter((m) => m.role === "tool")
     expect(budgetTools[0]!.content).toContain("已省略")

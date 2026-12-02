@@ -1,7 +1,5 @@
 /**
- * ConfirmationBroker 直测：确认与问答两种登记共用一套语义（create/wait/
- * resolve/expire 对称、过期即陈旧、迟到 resolve 返回 false），
- * racePending 同时等三路、谁先到算谁（值先到 / 超时 / 中止 / signal 已中止）。
+ * ConfirmationBroker 直测：确认与问答两种登记共用一套语义（create/wait/resolve/expire 对称、过期即陈旧、迟到 resolve 返回 false），racePending 同时等三路、谁先到算谁（值先到 / 超时 / 中止 / signal 已中止）。
  * 网关侧端到端行为另有 server/confirm-gateway.test.ts 覆盖。
  */
 import { describe, it, expect } from "vitest"

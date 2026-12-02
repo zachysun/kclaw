@@ -1,7 +1,7 @@
 /**
  * ChannelView — IM Channel 管理页测试。照 mcpView.test.tsx 的 fake-api 模式：
- * vi.fn 的 ApiClient，get 按路径返回快照。覆盖：状态徽标与表单回填、secret
- * 永不回显、allowlist 编辑、保存（payload 形状/失败显示）、测试连接、一键加白。
+ * vi.fn 的 ApiClient，get 按路径返回快照。
+ * 覆盖：状态徽标与表单回填、secret 永不回显、allowlist 编辑、保存（payload 形状/失败显示）、测试连接、一键加白。
  */
 import { describe, it, expect, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"

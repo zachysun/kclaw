@@ -31,8 +31,7 @@ function OptionList({ options, selected, marks }: { options: readonly string[]; 
   return (
     <Box flexDirection="column">
       {options.map((label, idx) => (
-        // 选项是静态列表（不重排不增删），按下标取 key——重复文案的选项
-        // （如"其他"出现两次）不会触发重复 key。
+        // 选项是静态列表（不重排不增删），按下标取 key——重复文案的选项（如"其他"出现两次）不会触发重复 key。
         <Text key={String(idx)} color={idx === selected ? AMBER : undefined} dimColor={idx !== selected}>
           {idx === selected ? "❯ " : "  "}
           {marks !== undefined ? `[${marks[idx] ? "x" : " "}] ` : ""}
@@ -118,8 +117,7 @@ function SingleQuestion({ isActive, finishOne, question, progress, noteText }: {
         setPicked((cur) => (cur.includes(selected) ? cur.filter((i) => i !== selected) : [...cur, selected]))
       } else if (key.return) {
         if (multi) {
-          // 零勾选直接提交空答案：与 readline 表面的 multiselect 语义一致
-          // （空数组 = 未回答，服务端按"该题未答"收下）。
+          // 零勾选直接提交空答案：与 readline 表面的 multiselect 语义一致（空数组 = 未回答，服务端按"该题未答"收下）。
           finishOne(picked.map((i) => options[i]!))
         } else {
           finishOne([options[selected]!])

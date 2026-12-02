@@ -1,7 +1,6 @@
 /**
- * createHistorySearch（history_search 数据源）的行为钉子：核心不变量是
- * "已删除（回收站）或不存在的会话必须从结果里消失"——search-index 把存活性
- * 复查交给调用方，这里验证那个复查。标题解析、limit/sessionId 透传一并覆盖。
+ * createHistorySearch（history_search 数据源）的行为钉子：核心不变量是"已删除（回收站）或不存在的会话必须从结果里消失"——search-index 把存活性复查交给调用方，这里验证那个复查。
+ * 标题解析、limit/sessionId 透传一并覆盖。
  */
 import { describe, expect, it } from "vitest"
 import { mkdtempSync, rmSync } from "node:fs"

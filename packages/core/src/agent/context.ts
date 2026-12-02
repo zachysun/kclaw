@@ -7,11 +7,8 @@ import type { ActiveSummary } from "../session/compaction.js"
 import { SUMMARY_PREAMBLE, SUMMARY_SEARCH_HINT } from "../prompts/compaction.js"
 
 /**
- * 系统注入的统一标签约定：系统写入消息流的备注以 <system-reminder> 标签
- * 发给模型（kind 属性区分来源），压缩总摘要以 <compacted-summary> 标签
- * 随一条 user 消息注入。系统提示词里有一段对这两个约定的声明
- * （prompts/system.ts 的 SYSTEM_INJECTION_CONVENTION，由 agent/system-prompt.ts
- * 组装时拼接），两处必须同步改。
+ * 系统注入的统一标签约定：系统写入消息流的备注以 <system-reminder> 标签发给模型（kind 属性区分来源），压缩总摘要以 <compacted-summary> 标签随一条 user 消息注入。
+ * 系统提示词里有一段对这两个约定的声明（prompts/system.ts 的 SYSTEM_INJECTION_CONVENTION，由 agent/system-prompt.ts 组装时拼接），两处必须同步改。
  */
 export const REMINDER_TAG = "system-reminder"
 export const SUMMARY_TAG = "compacted-summary"
@@ -21,18 +18,16 @@ function escapeClosingTag(text: string, tag: string): string {
   return text.replaceAll(`</${tag}>`, `<\\/${tag}>`)
 }
 
-/** 摘要注入消息里固定模板部分（PREAMBLE、标签行、收尾提示）的 token 开销，
- *  模块加载时估一次。压缩后上下文的等效 token 记录 = 保留尾估算 + 总摘要
- *  token + 本常量。 */
+/** 摘要注入消息里固定模板部分（PREAMBLE、标签行、收尾提示）的 token 开销，模块加载时估一次。
+ *  压缩后上下文的等效 token 记录 = 保留尾估算 + 总摘要 token + 本常量。 */
 export const SUMMARY_WRAPPER_TOKENS = estimateTokens(
   [SUMMARY_PREAMBLE, `<${SUMMARY_TAG}>`, `</${SUMMARY_TAG}>`, SUMMARY_SEARCH_HINT].join("\n"),
 )
 
 /**
- * 省略budget再紧也无条件保留的最新工具结果条数。省略占位符指示"重新调用
- * 获取"，若当轮输出也被省略，重调的新结果同样被省略，模型对工具彻底
- * 致盲且易绕死循环；保底这几条让模型始终看得到最近发生了什么。突破
- * 省略线的是常量上界（工具输出在上游有尺寸截断），不会随历史增长。
+ * 省略budget再紧也无条件保留的最新工具结果条数。
+ * 省略占位符指示"重新调用获取"，若当轮输出也被省略，重调的新结果同样被省略，模型对工具彻底致盲且易绕死循环；保底这几条让模型始终看得到最近发生了什么。
+ * 突破省略线的是常量上界（工具输出在上游有尺寸截断），不会随历史增长。
  */
 const GUARANTEED_TOOL_RESULTS = 2
 
@@ -45,11 +40,8 @@ export function toProviderMessages(
   history: Message[],
   opts?: { toolResultKeep?: number; tokenBudget?: number; summary?: ActiveSummary },
 ): ProviderMessage[] {
-  // 全量历史直发，条数窗口已删除（R2）：上下文长度由压缩体系统一管
-  // （预压线后台压缩 / 黄线 / 红线 × contextWindow，省略线管工具输出，
-  // overflow-rescue 兜溢出急救）——按条数截尾会让请求头部逐轮前移、
-  // prompt cache 前缀从第一条消息起全断且无告警。历史里不应有没配对的
-  // tool 消息（压缩 upto 与编辑重试都保配对边界），仍按防御保留头部剔除。
+  // 全量历史直发，条数窗口已删除（R2）：上下文长度由压缩体系统一管（预压线后台压缩 / 黄线 / 红线 × contextWindow，省略线管工具输出，overflow-rescue 兜溢出急救）——按条数截尾会让请求头部逐轮前移、prompt cache 前缀从第一条消息起全断且无告警。
+  // 历史里不应有没配对的 tool 消息（压缩 upto 与编辑重试都保配对边界），仍按防御保留头部剔除。
   const recent = history.slice()
   while (recent.length > 0 && recent[0].role === "tool") recent.shift()
 
@@ -64,9 +56,8 @@ export function toProviderMessages(
 
   const evict = new Set<string>()
   const keep = opts?.toolResultKeep
-  // 条数省略语义：undefined 与 0 都 = 不按条数省略（0 是缓存稳定性的默认——
-  // 每轮翻写中段历史会反复击穿 prompt cache 前缀，见 docs/core/compaction.md）；
-  // >0 = 保留最新 N 条完整、更旧的按条数省略。budget省略（tokenBudget）独立生效。
+  // 条数省略语义：undefined 与 0 都 = 不按条数省略（0 是缓存稳定性的默认——每轮翻写中段历史会反复击穿 prompt cache 前缀，见 docs/core/compaction.md）；>0 = 保留最新 N 条完整、更旧的按条数省略。
+  // budget省略（tokenBudget）独立生效。
   const capped = keep !== undefined && keep > 0 ? results.slice(0, keep) : results
   for (const r of results.slice(capped.length)) evict.add(r.callId) // 条数上限（原语义，现为上限而非固定数）
 
@@ -176,16 +167,11 @@ export function toProviderMessages(
 }
 
 /**
- * Provider 视图的定向改写（skill-wrap 钩子使用）：把消息列表中本轮用户
- * 消息的文本换成 `text`——string 内容整体替换；ContentPart[] 只换第一个
- * text part，图片等其余部分原样保留。
+ * Provider 视图的定向改写（skill-wrap 钩子使用）：把消息列表中本轮用户消息的文本换成 `text`——string 内容整体替换；ContentPart[] 只换第一个 text part，图片等其余部分原样保留。
  *
- * 本轮消息按 `anchor`（本轮用户消息的实际文本）从尾部向前做内容匹配：
- * 工具循环里 steer 插话后列表末条的 user 是插话而不是本轮消息，按内容
- * 锚定才不会把插话覆盖掉。匹配不到时回退"从尾部向前第一条 user"
- * （run-before 改写了本轮文本、或列表无 user 消息等边界，行为与旧版
- * 一致）。这是"只改模型看到的输入"的现成实现：调用方的持久化与事件流
- * 不受影响。
+ * 本轮消息按 `anchor`（本轮用户消息的实际文本）从尾部向前做内容匹配：工具循环里 steer 插话后列表末条的 user 是插话而不是本轮消息，按内容锚定才不会把插话覆盖掉。
+ * 匹配不到时回退"从尾部向前第一条 user"（run-before 改写了本轮文本、或列表无 user 消息等边界，行为与旧版一致）。
+ * 这是"只改模型看到的输入"的现成实现：调用方的持久化与事件流不受影响。
  */
 export function withLastUserText(messages: ProviderMessage[], text: string, anchor: string): ProviderMessage[] {
   const textOf = (m: ProviderMessage): string => {

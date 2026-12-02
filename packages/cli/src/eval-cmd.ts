@@ -107,8 +107,7 @@ export function loadTask(dir: string): EvalTask {
   if (!Array.isArray(metricEvents) || metricEvents.some((e) => typeof e !== "string" || !SESSION_EVENT_TYPES.has(e))) {
     throw new TaskLibraryError(`题目 ${name} 的 metric_events 取值必须都是会话事件类型（错名停场，与回读比对同一精神）`)
   }
-  // 出题元数据（学 Terminal-Bench 的字段）：难度枚举与预计用时是可选字段，
-  // 写了就校验——错值停场，不留静默垃圾。
+  // 出题元数据（学 Terminal-Bench 的字段）：难度枚举与预计用时是可选字段，写了就校验——错值停场，不留静默垃圾。
   if (raw.difficulty !== undefined && (typeof raw.difficulty !== "string" || !TASK_DIFFICULTIES.has(raw.difficulty))) {
     throw new TaskLibraryError(`题目 ${name} 的 difficulty 必须是 ${[...TASK_DIFFICULTIES].join(" | ")} 之一`)
   }
@@ -135,15 +134,13 @@ export function loadTask(dir: string): EvalTask {
       if (RUNNER_OWNED_CONFIG_KEYS.has(key)) {
         throw new TaskLibraryError(`题目 ${name} 的变体 ${v.name} 不能覆盖 config 的 ${key} 节——模型条目、权限模式、沙箱遮蔽是运行器持有的隔离面`)
       }
-      // 变体的顶层键必须是 kclaw config 的已知节：`session` 这类拼错的节名
-      // 会被加载器原样保留、无人使用，消融就在两份相同的配置下静默跑完。
+      // 变体的顶层键必须是 kclaw config 的已知节：`session` 这类拼错的节名会被加载器原样保留、无人使用，消融就在两份相同的配置下静默跑完。
       if (!KNOWN_CONFIG_SECTIONS.has(key)) {
         throw new TaskLibraryError(`题目 ${name} 的变体 ${v.name} 的 config.${key} 不是 kclaw config 的节（拼写错误？）——可用的节：${[...KNOWN_CONFIG_SECTIONS].join("、")}`)
       }
     }
-    // 形状校验（以内置默认配置为参照）：默认值是表的键，变体写进去的也必须
-    // 是表。标量会原样穿过组装侧的合并与加载器，到 daemon 启动读那个节时才
-    // 以 TypeError 崩掉，而 daemon 的输出被丢弃，运行器只能报「没有就绪」。
+    // 形状校验（以内置默认配置为参照）：默认值是表的键，变体写进去的也必须是表。
+    // 标量会原样穿过组装侧的合并与加载器，到 daemon 启动读那个节时才以 TypeError 崩掉，而 daemon 的输出被丢弃，运行器只能报「没有就绪」。
     assertVariantShape(defaultConfig as unknown as Record<string, unknown>, cfg as Record<string, unknown>, ["config"], name, v.name)
     variants.push({ name: v.name, config: cfg as Record<string, unknown> })
   }
@@ -178,10 +175,8 @@ export function loadTaskLibrary(evalsDir: string, names: readonly string[]): Map
   }
   const tasks = new Map<string, EvalTask>()
   for (const n of picked) tasks.set(n, loadTask(join(evalsDir, n)))
-  // 变体名就是组合名：组合按「变体 × 条目」展开、内层按变体名匹配题目，
-  // 同名变体必须逐键是同一份配置。多道题各自声明同名同配置的变体是合法
-  // 题库（「每道题都有 off 档」的形态），它们共享一个组合；同名不同配置
-  // 会让一道题顶着另一道题的配置运行——撞上即停场并列出涉及的题。
+  // 变体名就是组合名：组合按「变体 × 条目」展开、内层按变体名匹配题目，同名变体必须逐键是同一份配置。
+  // 多道题各自声明同名同配置的变体是合法题库（「每道题都有 off 档」的形态），它们共享一个组合；同名不同配置会让一道题顶着另一道题的配置运行——撞上即停场并列出涉及的题。
   const owner = new Map<string, { task: string; config: Record<string, unknown> }>()
   for (const task of tasks.values()) {
     for (const variant of task.variants) {
@@ -217,8 +212,8 @@ export interface TrialRecord {
   verdict: TrialVerdict
   graderTail: string
   /** 判「错误」或「超时」的 trial 附带的评测 daemon 日志尾部（4KB 上限）：
-   *  daemon 侧的故障（压缩摘要失败、钩子异常、后台调用报错）本会无声地
-   *  丢弃在 stdio 里，这里把证据带进记录与报告。其余判定为空串。 */
+   *  daemon 侧的故障（压缩摘要失败、钩子异常、后台调用报错）本会无声地丢弃在 stdio 里，这里把证据带进记录与报告。
+   *  其余判定为空串。 */
   daemonLogTail: string
   usage: Usage | undefined
   steps: number
@@ -263,8 +258,7 @@ export interface EvalRunRecord {
   trials: TrialRecord[]
   combos: ComboRecord[]
   combosSummary: ComboSummary[]
-  /** 整场非正常结束的原因（daemon 崩溃、SIGINT/SIGTERM）——已完成的
-   *  trial 照常保留，这一行说明为什么没有跑完（spec §9）。 */
+  /** 整场非正常结束的原因（daemon 崩溃、SIGINT/SIGTERM）——已完成的 trial 照常保留，这一行说明为什么没有跑完（spec §9）。 */
   abortReason?: string
 }
 
@@ -328,8 +322,7 @@ function processAlive(pid: number): boolean {  try {
 
 export function planCombos(tasks: ReadonlyMap<string, EvalTask>, opts: { variant?: string; entries: readonly string[] }): Combo[] {
   const combos: Combo[] = []
-  // 「变体名 × 条目」去重：多道题声明同一个共享变体时只展开一个组合，
-  // 该组合的 daemon 把声明它的题依次跑完（同名同配置由 loadTaskLibrary 保证）。
+  // 「变体名 × 条目」去重：多道题声明同一个共享变体时只展开一个组合，该组合的 daemon 把声明它的题依次跑完（同名同配置由 loadTaskLibrary 保证）。
   const seen = new Set<string>()
   for (const task of tasks.values()) {
     for (const variant of task.variants) {
@@ -388,8 +381,7 @@ export function sweepOrphanHomes(root: string, retention: number, log: (line: st
     }
     dead.push({ home, pid, mtimeMs: statSync(runnerPath).mtimeMs })
   }
-  // 保留策略：死运行器的 home 按新旧保留最近 retention 个（报告指针指向
-  // 它们），更旧的清理——磁盘占用有界，历史报告的回看窗口也随之有界。
+  // 保留策略：死运行器的 home 按新旧保留最近 retention 个（报告指针指向它们），更旧的清理——磁盘占用有界，历史报告的回看窗口也随之有界。
   dead.sort((a, b) => b.mtimeMs - a.mtimeMs)
   for (const d of dead.slice(Math.max(0, retention))) {
     const daemon = readDaemonJson(d.home)
@@ -405,32 +397,27 @@ export function sweepOrphanHomes(root: string, retention: number, log: (line: st
   }
 }
 
-/** pid 对应的进程是不是这个评测 home 的 daemon——比对进程命令行末尾的
- *  `--home <home>`。孤儿目录可能已经放了很多天，daemon.json 里的 pid 完全
- *  可能被系统分给别的进程，只凭 pid 就 SIGTERM 会打到无辜进程。按命令行
- *  比对身份不依赖端口还在应答，卡死的 daemon 照样认得出来。 */
+/** pid 对应的进程是不是这个评测 home 的 daemon——比对进程命令行末尾的 `--home <home>`。
+ *  孤儿目录可能已经放了很多天，daemon.json 里的 pid 完全可能被系统分给别的进程，只凭 pid 就 SIGTERM 会打到无辜进程。
+ *  按命令行比对身份不依赖端口还在应答，卡死的 daemon 照样认得出来。 */
 function isDaemonOfHome(pid: number, home: string): boolean {
   let args: string
   try {
     args = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" }).trim()
   } catch (error) {
-    // ps 的退出码 1 既可能是「没有这个进程」，也可能是 ps 自己出错——进程
-    // 确实不在了才算前者，其余原样抛出。
+    // ps 的退出码 1 既可能是「没有这个进程」，也可能是 ps 自己出错——进程确实不在了才算前者，其余原样抛出。
     if ((error as { status?: number }).status === 1 && !processAlive(pid)) return false
     throw error
   }
-  // daemon 的启动参数以 `--home <home>` 结尾（daemon-ctl 的 spawnDaemon 把它
-  // 放在最后），取末尾那一段做精确比对——`includes` 没有右边界，目录 x 的
-  // 检查会命中 home 为 x-2 的 daemon。ps 把参数原样用空格连接、不加引号，
-  // 含空格的路径不会被拆散。
+  // daemon 的启动参数以 `--home <home>` 结尾（daemon-ctl 的 spawnDaemon 把它放在最后），取末尾那一段做精确比对——`includes` 没有右边界，目录 x 的检查会命中 home 为 x-2 的 daemon。
+  // ps 把参数原样用空格连接、不加引号，含空格的路径不会被拆散。
   const marker = " --home "
   const at = args.lastIndexOf(marker)
   if (at === -1) return false
   return samePath(args.slice(at + marker.length), home)
 }
 
-/** 两个路径字符串是否指向同一个目录：先比字面，再比真实路径——符号链接
- *  与不同写法的差异由真实路径抹平。 */
+/** 两个路径字符串是否指向同一个目录：先比字面，再比真实路径——符号链接与不同写法的差异由真实路径抹平。 */
 function samePath(a: string, b: string): boolean {
   if (a === b) return true
   try {
@@ -443,9 +430,7 @@ function samePath(a: string, b: string): boolean {
 }
 
 /** Assemble config.json for one combo. Readback comparison is the caller's step.
- *  变体 config 是 config 根层的键覆盖表：`sessions` 子表合并进 base_sessions
- *  （变体键级优先），其余键覆盖对应 config 节；providers/permissions/sandbox
- *  是运行器持有的隔离与条目面，变体不得覆盖（loadTask 已挡）。 */
+ *  变体 config 是 config 根层的键覆盖表：`sessions` 子表合并进 base_sessions（变体键级优先），其余键覆盖对应 config 节；providers/permissions/sandbox 是运行器持有的隔离与条目面，变体不得覆盖（loadTask 已挡）。 */
 export function writeComboConfig(o: {
   evalHome: string
   taskLibraryRoot: string
@@ -457,14 +442,12 @@ export function writeComboConfig(o: {
   writeFileSync(join(o.evalHome, "config.json"), JSON.stringify(config, null, 2))
 }
 
-/** 变体不得覆盖的 config 节：模型条目面、权限模式、沙箱遮蔽——评测的
- *  隔离与提交通道由运行器单方面持有，出题人改这些就是改评测本身。 */
+/** 变体不得覆盖的 config 节：模型条目面、权限模式、沙箱遮蔽——评测的隔离与提交通道由运行器单方面持有，出题人改这些就是改评测本身。 */
 const RUNNER_OWNED_CONFIG_KEYS: ReadonlySet<string> = new Set(["providers", "permissions", "sandbox"])
 
-/** kclaw config 的全部节——变体 config 的顶层键必须在其中。逐个列名并用
- *  Record 把键集绑到 KclawConfig 上：config 新增一个节而这里没跟上，编译
- *  就失败。只取内置默认配置的键是不够的，hooks 与 server 两个可选节不带
- *  默认值，会被当成未知节拒掉。 */
+/** kclaw config 的全部节——变体 config 的顶层键必须在其中。
+ *  逐个列名并用 Record 把键集绑到 KclawConfig 上：config 新增一个节而这里没跟上，编译就失败。
+ *  只取内置默认配置的键是不够的，hooks 与 server 两个可选节不带默认值，会被当成未知节拒掉。 */
 const CONFIG_SECTIONS: Record<keyof KclawConfig, true> = {
   providers: true,
   permissions: true,
@@ -487,8 +470,8 @@ const CONFIG_SECTIONS: Record<keyof KclawConfig, true> = {
 }
 const KNOWN_CONFIG_SECTIONS: ReadonlySet<string> = new Set(Object.keys(CONFIG_SECTIONS))
 
-/** 变体的 config 里，凡是默认配置中为表的键，写进去的值也必须是表（逐层
- *  下探）。默认值为标量、数组或没有默认值的键不管——类型归加载器校验。 */
+/** 变体的 config 里，凡是默认配置中为表的键，写进去的值也必须是表（逐层下探）。
+ *  默认值为标量、数组或没有默认值的键不管——类型归加载器校验。 */
 function assertVariantShape(defaults: Record<string, unknown>, override: Record<string, unknown>, path: string[], task: string, variant: string): void {
   for (const [key, value] of Object.entries(override)) {
     const base = defaults[key]
@@ -500,9 +483,7 @@ function assertVariantShape(defaults: Record<string, unknown>, override: Record<
   }
 }
 
-/** 去掉空的子表：`[variant.config]` 空节解析成 {}，多写一个空的
- *  `[variant.config.sessions]` 头解析成 { sessions: {} }，运行效果相同，
- *  比较同名变体的配置时不能把它们判成不同。 */
+/** 去掉空的子表：`[variant.config]` 空节解析成 {}，多写一个空的 `[variant.config.sessions]` 头解析成 { sessions: {} }，运行效果相同，比较同名变体的配置时不能把它们判成不同。 */
 function withoutEmptyTables(cfg: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(cfg)) {
@@ -546,9 +527,7 @@ export function buildComboConfig(o: {
       providers: { default: o.combo.entry === "" ? "self-check" : o.combo.entry, entries },
       permissions: { defaultMode: "trusted" },
       sessions,
-      // 后台进程面从源头关掉（spec §5 step 3）：daemon 不建进程注册表，
-      // process_* 三件套不进工具清单，bash 的后台分支由执行器守卫拒绝——
-      // 超时取消与停 daemon 时不存在逃过清理的遗留进程。
+      // 后台进程面从源头关掉（spec §5 step 3）：daemon 不建进程注册表，process_* 三件套不进工具清单，bash 的后台分支由执行器守卫拒绝——超时取消与停 daemon 时不存在逃过清理的遗留进程。
       bash: { runInBackground: false },
       // Read masks (spec §10): the task library root (criteria + reference
       // solutions) and the sensitive FILES of the eval home — a masked dir
@@ -576,22 +555,18 @@ function deepMergeConfig(base: Record<string, unknown>, override: Record<string,
   return out
 }
 
-/** Config readback comparison (spec §3)：经 daemon 同一个加载器读回——写入的
- *  每个键都必须原样生效。直接读文件 JSON 只看得见写进去的字节，看不见
- *  加载器的静默回退（越界的水线值被删字段回默认），而评测 daemon 以 stdio
- *  ignore 启动、回退时的警告无人看见——消融会顶着默认值跑完整场，报告里
- *  还标着变体名。经 loadConfig 读回，被加载器改写的键当场暴露。
- *  边界：加载器对不认识的键原样保留，节内嵌套键的拼写错误不在这里暴露
- *  ——顶层节的拼写错误由 loadTask 的已知节校验拦截。
- *  比对是「期望 ⊆ 加载结果」的逐键断言：加载结果带全部默认值，期望只列
- *  运行器写明意图的键；序列化按键排序，只比内容不比键顺序。 */
+/** Config readback comparison (spec §3)：经 daemon 同一个加载器读回——写入的每个键都必须原样生效。
+ *  直接读文件 JSON 只看得见写进去的字节，看不见加载器的静默回退（越界的水线值被删字段回默认），而评测 daemon 以 stdio ignore 启动、回退时的警告无人看见——消融会顶着默认值跑完整场，报告里还标着变体名。
+ *  经 loadConfig 读回，被加载器改写的键当场暴露。
+ *  边界：加载器对不认识的键原样保留，节内嵌套键的拼写错误不在这里暴露——顶层节的拼写错误由 loadTask 的已知节校验拦截。
+ *  比对是「期望 ⊆ 加载结果」的逐键断言：加载结果带全部默认值，期望只列运行器写明意图的键；序列化按键排序，只比内容不比键顺序。 */
 export function readbackCompare(evalHome: string, expected: Record<string, unknown>): void {
   let loaded: unknown
   try {
     loaded = loadConfig(resolvePaths(evalHome))
   } catch (error) {
-    // 加载器在这里抛错 = daemon 启动时也会抛（压缩档的硬校验）。转成
-    // TaskLibraryError 是为了命令面给出干净的一行报错，错误本身原样带出。
+    // 加载器在这里抛错 = daemon 启动时也会抛（压缩档的硬校验）。
+    // 转成 TaskLibraryError 是为了命令面给出干净的一行报错，错误本身原样带出。
     throw new TaskLibraryError(`评测 config 加载失败（评测 daemon 启动时同样会失败）：${String(error)}`)
   }
   assertLoadedSubset(loaded, expected, [])
@@ -621,11 +596,8 @@ function stableStringify(value: unknown): string {
   return `{${entries.join(",")}}`
 }
 
-/** 回读比对的期望值——写明组装意图的独立声明（spec §3）：sessions =
- *  base_sessions 合变体的 sessions 子表，变体的其余 config 节原样落位，
- *  bash 的后台进程面恒关。不变量必须放在展开之后：变体写
- *  bash.runInBackground = true 时，写入侧（buildComboConfig）强制回 false，
- *  期望值若先铺 false 再铺变体就会自相矛盾、合法题库当场崩场。 */
+/** 回读比对的期望值——写明组装意图的独立声明（spec §3）：sessions = base_sessions 合变体的 sessions 子表，变体的其余 config 节原样落位，bash 的后台进程面恒关。
+ *  不变量必须放在展开之后：变体写 bash.runInBackground = true 时，写入侧（buildComboConfig）强制回 false，期望值若先铺 false 再铺变体就会自相矛盾、合法题库当场崩场。 */
 export function readbackExpectation(baseSessions: Record<string, unknown>, variantCfg: Record<string, unknown>): Record<string, unknown> {
   const expected: Record<string, unknown> = {
     bash: { ...(isPlainTable(variantCfg.bash) ? variantCfg.bash : {}), runInBackground: false },
@@ -722,8 +694,7 @@ export function submitTrial(o: {
       try {
         ws = await openSubscribed(o.client, o.sessionId)
       } catch (error) {
-        // 中断监听器要等订阅成功才挂得上：信号落在订阅等待窗口、订阅随后
-        // 失败时，按中断结案——没跑完的 trial 不能以「错误」判定进记录。
+        // 中断监听器要等订阅成功才挂得上：信号落在订阅等待窗口、订阅随后失败时，按中断结案——没跑完的 trial 不能以「错误」判定进记录。
         if (o.signal?.aborted === true) {
           resolvePromise({ ok: false, stopReason: "interrupted", error: "评测运行器收到中断信号" })
           return
@@ -733,8 +704,7 @@ export function submitTrial(o: {
       }
       let state: RunState
       let settled = false
-      // 宽限计时器的句柄：取消帧几十毫秒就回来是常态，宽限计时器若不清，
-      // 它会把进程的退出拖满整个宽限期（默认 60 秒）。
+      // 宽限计时器的句柄：取消帧几十毫秒就回来是常态，宽限计时器若不清，它会把进程的退出拖满整个宽限期（默认 60 秒）。
       let graceTimer: NodeJS.Timeout | undefined
       // SIGINT/SIGTERM (spec §9): cancel the active run (messageId only after
       // the ack defines it — an undefined one is a malformed frame) and settle
@@ -774,11 +744,8 @@ export function submitTrial(o: {
       // which is NOT a failure; only cancel a still-open run.
       const timer = setTimeout(() => {
         if (settled) return
-        // 超时到点先查结束帧是否已到：run 恰在超时前一刻自然完成时，
-        // run.cancel 会得到「无活动 run」的错误回执——它不是失败，按已到
-        // 的结束帧判正常完成（spec §5 step 4）。state.mine 未定（ack 都
-        // 没收到）时不发 cancel：带 undefined 的 messageId 是坏帧，直接
-        // 走宽限，宽限内没有结束帧就判「错误」。
+        // 超时到点先查结束帧是否已到：run 恰在超时前一刻自然完成时，run.cancel 会得到「无活动 run」的错误回执——它不是失败，按已到的结束帧判正常完成（spec §5 step 4）。
+        // state.mine 未定（ack 都没收到）时不发 cancel：带 undefined 的 messageId 是坏帧，直接走宽限，宽限内没有结束帧就判「错误」。
         if (state.mine !== undefined) {
           ws.send({ type: "run.cancel", sessionId: o.sessionId, messageId: state.mine })
         }
@@ -837,8 +804,8 @@ export function collectMetrics(sessionsDir: string, sessionId: string, metricEve
       compaction.after += ev.tokensAfter ?? 0
     }
   }
-  // 耗时取首尾事件的时间差（事件流按序追加，首条即会话起点）。时间字段
-  // 按事件形状取：消息事件是 `createdAt`（Message 的字段），其余事件是 `at`。
+  // 耗时取首尾事件的时间差（事件流按序追加，首条即会话起点）。
+  // 时间字段按事件形状取：消息事件是 `createdAt`（Message 的字段），其余事件是 `at`。
   const first = events[0]
   const last = events[events.length - 1]
   const firstMs = first === undefined ? Number.NaN : Date.parse(eventTime(first))
@@ -986,8 +953,7 @@ export interface EvalRunOutcome {
 export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions): Promise<EvalRunOutcome> {
   const evalsDir = resolve(opts.evalsDir ?? join(process.cwd(), "evals"))
   const reportsDir = resolve(opts.reportsDir ?? join(evalsDir, "reports"))
-  // 三层配置的合并点：CLI 参数 > eval.config.toml > 内置默认（spec 的
-  // 可配置性层——题库默认值进配置文件、单次调用用参数覆盖）。
+  // 三层配置的合并点：CLI 参数 > eval.config.toml > 内置默认（spec 的可配置性层——题库默认值进配置文件、单次调用用参数覆盖）。
   const lib = loadLibraryConfig(evalsDir)
   const entries = opts.entries !== undefined && opts.entries.length > 0 ? opts.entries : lib.entries
   const trials = opts.trials ?? lib.trials
@@ -1003,11 +969,8 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
   sweepOrphanHomes(root, lib.homeRetention, (line) => process.stdout.write(`${line}\n`))
   const evalHome = resolve(opts.evalHome ?? createEvalHome(root))
   if (opts.evalHome !== undefined) {
-    // 复用已有目录：先停掉里面残留的 daemon（spec §2）——运行器被强杀时
-    // finally 不执行，daemon 会带着旧 config 活下来；ensureDaemon 对健康实例
-    // 直接复用，不停掉它，第一个组合就顶着旧配置运行。daemon.json 里的
-    // 进程号可能已被别的进程占用：活着却不是这个目录的 daemon 就不能停，
-    // 停下来由人核对。
+    // 复用已有目录：先停掉里面残留的 daemon（spec §2）——运行器被强杀时 finally 不执行，daemon 会带着旧 config 活下来；ensureDaemon 对健康实例直接复用，不停掉它，第一个组合就顶着旧配置运行。
+    // daemon.json 里的进程号可能已被别的进程占用：活着却不是这个目录的 daemon 就不能停，停下来由人核对。
     const leftover = readDaemonJson(evalHome)
     if (leftover !== undefined && processAlive(leftover.pid) && !isDaemonOfHome(leftover.pid, evalHome)) {
       throw new TaskLibraryError(
@@ -1125,9 +1088,7 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
           record.finishedAt = new Date().toISOString()
           writeRecordAtomic(reportsDir, stem, record)
           terminal(`trial ${task.name} / ${combo.variant.name} / #${trial} → ${verdictRec.verdict}`)
-          // daemon 崩溃（spec §9）：整场终止，已完成的 trial 留在记录里，
-          // 原因进汇总层；不重启 daemon 去跑下一个组合——崩溃是环境问题，
-          // 继续跑只会把后面的组合也跑成错误。
+          // daemon 崩溃（spec §9）：整场终止，已完成的 trial 留在记录里，原因进汇总层；不重启 daemon 去跑下一个组合——崩溃是环境问题，继续跑只会把后面的组合也跑成错误。
           if (!processAlive(daemon.pid)) {
             record.abortReason = `评测 daemon 崩溃（pid ${daemon.pid} 已退出），整场终止`
             terminal(record.abortReason)
@@ -1135,10 +1096,8 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
           }
         }
       }
-      // 组合之间必须重启 daemon：config 是 daemon 启动时加载的，变体的意义
-      // 就是换 config 值——不停掉上一个组合的 daemon，ensureDaemon 会复用
-      // 健康实例，下一个变体的键覆盖根本不生效（消融的对照组跑的是上一组
-      // 的配置）。spec §1/§3 的按组合起停就是这条。
+      // 组合之间必须重启 daemon：config 是 daemon 启动时加载的，变体的意义就是换 config 值——不停掉上一个组合的 daemon，ensureDaemon 会复用健康实例，下一个变体的键覆盖根本不生效（消融的对照组跑的是上一组的配置）。
+      // spec §1/§3 的按组合起停就是这条。
       await stopDaemon(evalHome).catch(() => undefined)
     }
 
@@ -1153,9 +1112,8 @@ export async function evalRun(taskNames: readonly string[], opts: EvalRunOptions
     const exitCode = receivedSignal === "SIGINT" ? 130 : receivedSignal === "SIGTERM" ? 143 : failures === 0 ? 0 : 1
     return { exitCode, recordPath, reportPath }
   } catch (error) {
-    // 评测链路自身的异常（daemon 在两次请求之间死掉、请求抛错……）：先把
-    // 已完成的部分落盘再向上抛——fail-fast 不变，记录不丢（spec §9）。报告
-    // 与记录一起写：异常终止的场同样要有人能读的产物。
+    // 评测链路自身的异常（daemon 在两次请求之间死掉、请求抛错……）：先把已完成的部分落盘再向上抛——fail-fast 不变，记录不丢（spec §9）。
+    // 报告与记录一起写：异常终止的场同样要有人能读的产物。
     record.abortReason ??= `评测链路异常终止：${String(error)}`
     record.combosSummary = summarize(record)
     record.homeDiskUsageBytes = dirSizeBytes(evalHome)
@@ -1187,11 +1145,9 @@ async function runOneTrial(o: {
   signal?: AbortSignal
 }): Promise<TrialRecord | undefined> {
   const { task, combo, trial } = o
-  // 函数包一层：中断信号可能在任意 await 期间落地，内联读值会被 TS 把上一
-  // 次检查的结果收窄成常量，读不到新状态。
+  // 函数包一层：中断信号可能在任意 await 期间落地，内联读值会被 TS 把上一次检查的结果收窄成常量，读不到新状态。
   const interrupted = (): boolean => o.signal?.aborted === true
-  // 入口先查中断：信号落在上一个 trial 的收尾阶段时，不再为这个 trial 起
-  // workspace 与 setup 子进程。
+  // 入口先查中断：信号落在上一个 trial 的收尾阶段时，不再为这个 trial 起 workspace 与 setup 子进程。
   if (interrupted()) return undefined
   const workspace = join(o.evalHome, "workspaces", task.name, `${combo.variant.name}@${combo.entry === "" ? "self-check" : combo.entry}-${trial}`)
   exclusiveWorkspace(workspace)
@@ -1216,13 +1172,11 @@ async function runOneTrial(o: {
     return { ...base, sessionId: "", usage: undefined, verdict: "error", daemonLogTail: "", graderTail: setup.outputTail || `setup ${setup.timedOut ? "超时" : `退出 ${setup.exitCode}`}` }
   }
 
-  // Submit: fresh session per trial, workdir = the workspace. 权限模式不单独
-  // 发请求：server 建会话时取 config 的 permissions.defaultMode，评测 config
-  // 写的就是 trusted（spec §3）。
+  // Submit: fresh session per trial, workdir = the workspace.
+  // 权限模式不单独发请求：server 建会话时取 config 的 permissions.defaultMode，评测 config 写的就是 trusted（spec §3）。
   const created = (await o.client.request("POST", "/sessions", { workdir: workspace })) as { id: string }
   const sessionId = created.id
-  // trial 起点时 daemon 日志的偏移：判「错误」或「超时」时读这一段，把
-  // daemon 侧的故障证据带进记录（stderr 落盘见 daemon-ctl 的 spawnDaemon）。
+  // trial 起点时 daemon 日志的偏移：判「错误」或「超时」时读这一段，把 daemon 侧的故障证据带进记录（stderr 落盘见 daemon-ctl 的 spawnDaemon）。
   const daemonLogPath = join(o.evalHome, "logs", "daemon.log")
   const daemonLogStart = fileSizeIfExists(daemonLogPath)
   // 单轮提交：题面全文作为一条用户消息，等待本次 run 完成。
@@ -1251,8 +1205,7 @@ async function runOneTrial(o: {
 
   if (!submit.ok) {
     trialRecord.verdict = submit.stopReason === "aborted" || submit.stopReason === "eval_cancel_grace" ? "timeout" : "error"
-    // run 以失败/超时收场时，原因可能就在 daemon 侧（后台调用故障、钩子
-    // 异常……）——把这个 trial 期间的 daemon 日志尾部带进记录。
+    // run 以失败/超时收场时，原因可能就在 daemon 侧（后台调用故障、钩子异常……）——把这个 trial 期间的 daemon 日志尾部带进记录。
     trialRecord.daemonLogTail = tailDaemonLog(daemonLogPath, daemonLogStart)
     // Per-trial workspace deletion (spec §9): crash residue stays bounded to one trial.
     rmSync(workspace, { recursive: true, force: true })
@@ -1273,16 +1226,9 @@ async function runOneTrial(o: {
 }
 
 /**
- * 真实模型条目的评测 config 形状（spec §3）：条目的声明字段从**主 home 的
- * 配置**逐项搬运——`model`（评测 daemon 的 config 是运行器组装的，里面没有
- * 这些条目的原始定义，把条目名当模型名填进去会让请求带着错误模型名发出
- * 去）、`format`（丢了它，anthropic 等非 openai 协议的条目会按 openai 线格式
- * 发请求，每个 trial 都以错误告终）、`contextWindow` / `maxOutput` /
- * `promptCache`（条目自己的行为声明，评测要对得上日常用的那个条目）。
- * baseUrl/apiKey 显式写空串，端点从环境变量解析（延迟解析分支只认空串，
- * 省略键会走 HTTP 分支、带着 undefined 的 baseUrl 构造客户端）；真实 key
- * 只留在进程环境里，不进评测目录。条目在主 home 配置里不存在即停场——
- * 快速失败，不猜。
+ * 真实模型条目的评测 config 形状（spec §3）：条目的声明字段从**主 home 的配置**逐项搬运——`model`（评测 daemon 的 config 是运行器组装的，里面没有这些条目的原始定义，把条目名当模型名填进去会让请求带着错误模型名发出去）、`format`（丢了它，anthropic 等非 openai 协议的条目会按 openai 线格式发请求，每个 trial 都以错误告终）、`contextWindow` / `maxOutput` / `promptCache`（条目自己的行为声明，评测要对得上日常用的那个条目）。
+ * baseUrl/apiKey 显式写空串，端点从环境变量解析（延迟解析分支只认空串，省略键会走 HTTP 分支、带着 undefined 的 baseUrl 构造客户端）；真实 key 只留在进程环境里，不进评测目录。
+ * 条目在主 home 配置里不存在即停场——快速失败，不猜。
  */
 export function realEntryConfig(entries: readonly string[]): Record<string, Record<string, unknown>> {
   if (entries.length === 0) return {}
@@ -1297,8 +1243,8 @@ export function realEntryConfig(entries: readonly string[]): Record<string, Reco
       throw new TaskLibraryError(`--model ${name}：主目录配置里该条目没有声明 model，评测无法为它组装请求`)
     }
     if (declared.format === "scripted") {
-      // 脚本路径按所在 home 解析：主 home 里的相对路径搬进评测目录就指向
-      // 不存在的文件。评测自检有自己的脚本化条目，--model 只接真实条目。
+      // 脚本路径按所在 home 解析：主 home 里的相对路径搬进评测目录就指向不存在的文件。
+      // 评测自检有自己的脚本化条目，--model 只接真实条目。
       throw new TaskLibraryError(`--model ${name}：该条目是 scripted 格式，--model 只接受真实的模型条目（评测自检走默认的脚本化条目）`)
     }
     out[name] = evalEntryShape({ ...declared })
@@ -1306,9 +1252,7 @@ export function realEntryConfig(entries: readonly string[]): Record<string, Reco
   return out
 }
 
-/** 评测 config 里一个模型条目的最终形状：条目自己声明的行为字段（model、
- *  format、contextWindow、maxOutput、promptCache）原样保留，凭据位置写空串
- *  ——端点与 key 从进程环境解析，真实 key 不进评测目录。 */
+/** 评测 config 里一个模型条目的最终形状：条目自己声明的行为字段（model、format、contextWindow、maxOutput、promptCache）原样保留，凭据位置写空串——端点与 key 从进程环境解析，真实 key 不进评测目录。 */
 function evalEntryShape(declared: Record<string, unknown>): Record<string, unknown> {
   const { apiKey: _mainHomeKey, baseUrl: _mainHomeUrl, ...behavior } = declared
   return { ...behavior, baseUrl: "", apiKey: "" }
@@ -1347,15 +1291,12 @@ function gitClean(repoDir: string): boolean {
 export function summarize(record: EvalRunRecord): ComboSummary[] {
   const out: ComboSummary[] = []
   for (const combo of record.combos) {
-    // 聚合维度 = 组合（变体 × 条目）：trial 自带 entry，同一变体在不同
-    // 条目下的两组运行不会混算（spec §8「聚合行按组合分列」）。
+    // 聚合维度 = 组合（变体 × 条目）：trial 自带 entry，同一变体在不同条目下的两组运行不会混算（spec §8「聚合行按组合分列」）。
     const own = record.trials.filter((t) => t.variant === combo.variant && t.entry === combo.entry)
-    // 错误 trial 是评测链路故障（daemon 抖动、setup/判分脚本自身崩溃），
-    // 不进通过率分母（spec §8）。
+    // 错误 trial 是评测链路故障（daemon 抖动、setup/判分脚本自身崩溃），不进通过率分母（spec §8）。
     const effective = own.filter((t) => t.verdict !== "error")
     const passed = effective.filter((t) => t.verdict === "pass")
-    // 合计类（机制事件、压缩前后用量）记全量——错误 trial 里真实发生过的事件
-    // 仍然是事件；均值类的分子分母必须同一口径，只数有效 trial。
+    // 合计类（机制事件、压缩前后用量）记全量——错误 trial 里真实发生过的事件仍然是事件；均值类的分子分母必须同一口径，只数有效 trial。
     const mechanism: Record<string, number> = {}
     let before = 0
     let after = 0

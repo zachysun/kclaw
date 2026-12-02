@@ -1,10 +1,6 @@
 /**
- * /goal 的三组注入文本模板（issue #47；使用方：goal/index.ts、judge.ts、
- * check.ts）：判定器（独立 LLM，严格 JSON 三值裁决）、续轮注入（下一轮
- * goal 触发 run 的用户文本）、收尾注入（token budget耗尽后的最后一轮）。
- * 纯函数、无 Node API——浏览器构建可引用。注入文本沿用仓库的 XML
- * 标签约定（<goal-continue>/<goal-wrapup>，同 <compacted-summary> 先例），
- * 闭合标签逃逸在拼装处处理。
+ * /goal 的三组注入文本模板（issue #47；使用方：goal/index.ts、judge.ts、check.ts）：判定器（独立 LLM，严格 JSON 三值裁决）、续轮注入（下一轮 goal 触发 run 的用户文本）、收尾注入（token budget耗尽后的最后一轮）。
+ * 纯函数、无 Node API——浏览器构建可引用。注入文本沿用仓库的 XML 标签约定（<goal-continue>/<goal-wrapup>，同 <compacted-summary> 先例），闭合标签逃逸在拼装处处理。
  */
 import type { GoalGateOutcome, GoalJudgeResult, GoalSnapshot } from "../goal/types.js"
 import { GOAL_GATE_EXHAUSTED } from "../goal/limits.js"
@@ -123,8 +119,7 @@ export function gateFailureUserText(goal: GoalSnapshot, gates: GoalGateOutcome[]
 }
 
 /**
- * 判定器不可用时的续轮（fail-open）：解析/传输失败未熔断，循环继续但
- * 本轮没有判定意见——明确告知模型自查验收，不要等外部裁决。
+ * 判定器不可用时的续轮（fail-open）：解析/传输失败未熔断，循环继续但本轮没有判定意见——明确告知模型自查验收，不要等外部裁决。
  */
 export function judgeUnavailableUserText(goal: GoalSnapshot, errorKind: "parse" | "transport", attempt: number): string {
   return escapeClosingTags(

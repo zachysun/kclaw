@@ -237,8 +237,7 @@ export function createFeishuChannel(deps: FeishuChannelDeps): FeishuChannel {
         return
       }
       case "confirmation.resolved": {
-        // 我们自己的裁决在按钮处理器里已就地更新并移除 pending；走到这里的是
-        // 别处（cli/web/超时）的裁决——把仍在显示的卡片标记为已失效。
+        // 我们自己的裁决在按钮处理器里已就地更新并移除 pending；走到这里的是别处（cli/web/超时）的裁决——把仍在显示的卡片标记为已失效。
         const entry = pending.get(e.payload.confirmationId)
         if (entry === undefined) return
         pending.delete(e.payload.confirmationId)
@@ -281,8 +280,7 @@ export function createFeishuChannel(deps: FeishuChannelDeps): FeishuChannel {
   }
 
   const onMessage = (m: { openId: string; messageId: string; text: string }): void => {
-    // 停止后迟到的回调不再触碰内存表——否则会用旧通道的绑定覆盖
-    // 新通道刚写入的状态文件
+    // 停止后迟到的回调不再触碰内存表——否则会用旧通道的绑定覆盖新通道刚写入的状态文件
     if (!started) return
     if (!config.allowlist.includes(m.openId)) {
       log(`feishu: 忽略非白名单发件人 ${m.openId}`)
@@ -292,8 +290,7 @@ export function createFeishuChannel(deps: FeishuChannelDeps): FeishuChannel {
     void transport.reactTyping(m.messageId).catch(() => undefined)
 
     let sessionId = bindings.get(m.openId)
-    // 与 start() 的加载判断一致：软删（回收站）的会话同样作废重绑，
-    // 否则消息会落进一个随时可能被清理扫描硬删的目录
+    // 与 start() 的加载判断一致：软删（回收站）的会话同样作废重绑，否则消息会落进一个随时可能被清理扫描硬删的目录
     if (sessionId === undefined || sessions.meta(sessionId) === undefined || sessions.meta(sessionId)!.deleted) {
       sessionId = bindSession(m.openId)
     }
@@ -379,8 +376,8 @@ export function createFeishuChannel(deps: FeishuChannelDeps): FeishuChannel {
     if (!started) return
     started = false
     bus.unsubscribe(socket)
-    // 重启不能把进行中的镜像卡冻在半截：趁传输还活着，逐张补一个诚实的
-    // 终稿。run 本身还在 daemon 里继续，断掉的只是这张镜像卡。
+    // 重启不能把进行中的镜像卡冻在半截：趁传输还活着，逐张补一个诚实的终稿。
+    // run 本身还在 daemon 里继续，断掉的只是这张镜像卡。
     const note = "（通道重启，本轮中断；完整回复可在 WebUI 查看）"
     for (const [, view] of views) {
       const send = view.streamCardId !== undefined

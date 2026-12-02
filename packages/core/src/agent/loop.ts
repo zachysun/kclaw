@@ -48,8 +48,7 @@ export interface RunInput {
    */
   userMessage?: Message
   /**
-   * 运行起点的压缩视图（来自会话 meta）：生效时 upto（含）之前的原文
-   * 不再发给模型，摘要上下文项由 toProviderMessages 垫在 messages[0]。
+   * 运行起点的压缩视图（来自会话 meta）：生效时 upto（含）之前的原文不再发给模型，摘要上下文项由 toProviderMessages 垫在 messages[0]。
    */
   compaction?: ActiveSummary
 }
@@ -117,11 +116,9 @@ export interface AgentDeps {
    */
   llmAttempt?(): number
   /**
-   * Cache miss attribution probe（R5）：同一会话的组装快照存取。load() 返回
-   * 上次快照（JSON 串）或 null（无基准，如 daemon 重启后首次）；save() 保存
-   * 本次快照。提供时 loop 在 llm-before 链之后对实际发送视图做指纹比对，
-   * 变化原因随 llm.completed / llm.failed 的 cacheMiss 字段可见；不提供
-   * （一次性辅助调用、裸引擎）则完全跳过。
+   * Cache miss attribution probe（R5）：同一会话的组装快照存取。
+   * load() 返回上次快照（JSON 串）或 null（无基准，如 daemon 重启后首次）；save() 保存本次快照。
+   * 提供时 loop 在 llm-before 链之后对实际发送视图做指纹比对，变化原因随 llm.completed / llm.failed 的 cacheMiss 字段可见；不提供（一次性辅助调用、裸引擎）则完全跳过。
    */
   cacheProbe?: { load(): string | null; save(snapshot: string): void }
   /**
@@ -276,16 +273,12 @@ export async function runAgent(input: RunInput, deps: AgentDeps): Promise<RunOut
   }
 
   const all: Message[] = [...input.history, userMsg]
-  // 缓存字段初始 0（空和）：accumulator 的 0 是"还没加进任何输入"，与
-  // "provider 报了 0"在 merge 里不可区分，但整个 accumulator 的暴露面由
-  // anyUsageRecorded 门控（零完成时剥掉缓存字段 → 未知），假 0 不会外泄。
+  // 缓存字段初始 0（空和）：accumulator 的 0 是"还没加进任何输入"，与"provider 报了 0"在 merge 里不可区分，但整个 accumulator 的暴露面由 anyUsageRecorded 门控（零完成时剥掉缓存字段 → 未知），假 0 不会外泄。
   // 折叠语义单源在 protocol 的 mergeUsage。
   let totalUsage: Usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
-  // 是否有至少一次迭代收到了 message_done：零完成（零迭代 abort 等）时
-  // run 级 usage 的缓存字段按未知处理，不把字面 0 当"已上报"写出。
+  // 是否有至少一次迭代收到了 message_done：零完成（零迭代 abort 等）时 run 级 usage 的缓存字段按未知处理，不把字面 0 当"已上报"写出。
   let anyUsageRecorded = false
-  // run.completed 事件统一从这里发射：零完成时缓存字段按未知处理（字面 0
-  // 的 accumulator 不外泄）；聚合非 undefined 的字段才出现在事件里。
+  // run.completed 事件统一从这里发射：零完成时缓存字段按未知处理（字面 0 的 accumulator 不外泄）；聚合非 undefined 的字段才出现在事件里。
   const outcomeUsage = (): Usage =>
     anyUsageRecorded
       ? totalUsage
@@ -302,13 +295,10 @@ export async function runAgent(input: RunInput, deps: AgentDeps): Promise<RunOut
       },
     }, ctx))
   }
-  // 压缩视图（运行起点来自 input.compaction，之后可被 compaction-check /
-  // overflow-rescue 位置的钩子替换）：生效时 upto（含）之前的原文不再发送，
-  // 摘要上下文项由 toProviderMessages 垫在 messages[0]。all 里的原文不动——
-  // 压缩只改“发什么给模型”，不改历史与持久化。
+  // 压缩视图（运行起点来自 input.compaction，之后可被 compaction-check / overflow-rescue 位置的钩子替换）：生效时 upto（含）之前的原文不再发送，摘要上下文项由 toProviderMessages 垫在 messages[0]。
+  // all 里的原文不动——压缩只改“发什么给模型”，不改历史与持久化。
   let compacted = input.compaction
-  // 本次迭代请求相对上次的前缀变化归因（cacheProbe 提供时计算；随
-  // llm.completed / llm.failed 可见）。
+  // 本次迭代请求相对上次的前缀变化归因（cacheProbe 提供时计算；随 llm.completed / llm.failed 可见）。
   let lastMiss: CacheMissAttribution | undefined
   const buildMessages = async (): Promise<ProviderMessage[]> => {
     let msgs = all
@@ -321,11 +311,9 @@ export async function runAgent(input: RunInput, deps: AgentDeps): Promise<RunOut
       ...(deps.tokenBudget === undefined ? {} : { tokenBudget: deps.tokenBudget }),
       ...(compacted === undefined ? {} : { summary: compacted }),
     })
-    // llm-before 改写链（技能指名的隐式包装是内置使用者）：返回什么发什么，
-    // 持久化、事件流与 outcome 一概不动。currentUserText 供改写型钩子锚定
-    // 本轮用户消息（steer 插话后"最后一条 user"不再是本轮消息）。带包装的
-    // 消息在 toProviderMessages 已按 llmText 重放，锚定值必须用同一字节才
-    // 匹配得上；无包装时用原文块（钩子在无包装载荷下原样返回，不使用该值）。
+    // llm-before 改写链（技能指名的隐式包装是内置使用者）：返回什么发什么，持久化、事件流与 outcome 一概不动。
+    // currentUserText 供改写型钩子锚定本轮用户消息（steer 插话后"最后一条 user"不再是本轮消息）。
+    // 带包装的消息在 toProviderMessages 已按 llmText 重放，锚定值必须用同一字节才匹配得上；无包装时用原文块（钩子在无包装载荷下原样返回，不使用该值）。
     const final =
       (await deps.hooks.run("llm-before", {
         messages: provider,
@@ -376,19 +364,15 @@ export async function runAgent(input: RunInput, deps: AgentDeps): Promise<RunOut
     let curThinking: ThinkingBlock | null = null
     let stopReason: StopReason = "end_turn"
     let usage: Usage = { inputTokens: 0, outputTokens: 0 }
-    // 仅在收到 message_done（provider 完整回报 usage）的迭代参与 run 级聚合：
-    // 流死亡 / abort 的迭代手里没有真实数据，参与聚合会把已上报的迭代一起
-    // 毒化成"未知"（历史缺陷：一次中断丢掉整 run 的缓存记录）。
+    // 仅在收到 message_done（provider 完整回报 usage）的迭代参与 run 级聚合：流死亡 / abort 的迭代手里没有真实数据，参与聚合会把已上报的迭代一起毒化成"未知"（历史缺陷：一次中断丢掉整 run 的缓存记录）。
     let usageRecorded = false
     // Set when deps.llm.stream() threw for good (the retry wrapper gave up):
     // the run then terminates through the error lifecycle below instead of
     // rejecting — 只有 provider 彻底失败才终止 run.
     let streamError: unknown
-    // 超限自愈：流失败且一个事件都没收到（零输出）且判定为上下文
-    // 超限时，经 overflow-rescue 位置换压缩视图整次重发——恰好一次。已收到过任何
-    // 事件的流失败不重试（半截输出无法干净重来）。重试静默进行：不额外发
-    // llm.started / llm.failed；失败尝试也从未发过任何 *.created（没收到事件才
-    // 允许重试），故重置累积器即可无痕重来。
+    // 超限自愈：流失败且一个事件都没收到（零输出）且判定为上下文超限时，经 overflow-rescue 位置换压缩视图整次重发——恰好一次。
+    // 已收到过任何事件的流失败不重试（半截输出无法干净重来）。
+    // 重试静默进行：不额外发 llm.started / llm.failed；失败尝试也从未发过任何 *.created（没收到事件才允许重试），故重置累积器即可无痕重来。
     let streamed = false
     for (let tryIdx = 0; ; tryIdx++) {
       texts.length = 0
@@ -401,10 +385,9 @@ export async function runAgent(input: RunInput, deps: AgentDeps): Promise<RunOut
       stopReason = "end_turn"
       usage = { inputTokens: 0, outputTokens: 0 }
       usageRecorded = false
-      // single 压缩档的检查位（pre-request 位置）：每次组装请求前同步判定，
-      // 含首次请求——compaction-check 只在工具批次后触发，首次请求前没有检查
-      // 点。与 compaction-check 同一应用方式：非 null 视图换压缩视图，从本请求
-      // 起生效（buildMessages）。失败不补救（省略保底）。
+      // single 压缩档的检查位（pre-request 位置）：每次组装请求前同步判定，含首次请求——compaction-check 只在工具批次后触发，首次请求前没有检查点。
+      // 与 compaction-check 同一应用方式：非 null 视图换压缩视图，从本请求起生效（buildMessages）。
+      // 失败不补救（省略保底）。
       try {
         const pre = await deps.hooks.run("pre-request", {})
         if (pre !== null && pre !== undefined) compacted = pre
@@ -416,12 +399,10 @@ export async function runAgent(input: RunInput, deps: AgentDeps): Promise<RunOut
           messages: await buildMessages(),
           tools: deps.toolDefs ?? [],
           ...(deps.maxTokens === undefined ? {} : { maxTokens: deps.maxTokens }),
-          // 主循环恒传：同会话请求路由到同一缓存分片（subagent经同一路径，
-          // 自然用自己的 sessionId，不继承父会话）。一次性辅助调用不经
-          // runAgent，默认该字段即零缓存标记。
+          // 主循环恒传：同会话请求路由到同一缓存分片（subagent经同一路径，自然用自己的 sessionId，不继承父会话）。
+          // 一次性辅助调用不经 runAgent，默认该字段即零缓存标记。
           promptCache: { key: input.sessionId },
-          // 取消信号接进 HTTP 请求：abort 时底层连接立即断开，不再延续到
-          // 流自然结束或请求超时（streamWithAbort 只保证停止读取）。
+          // 取消信号接进 HTTP 请求：abort 时底层连接立即断开，不再延续到流自然结束或请求超时（streamWithAbort 只保证停止读取）。
           ...(deps.signal === undefined ? {} : { signal: deps.signal }),
         }), deps.signal)) {
           // Abort checkpoint: stop consuming the stream the moment the signal fires.
@@ -473,9 +454,7 @@ export async function runAgent(input: RunInput, deps: AgentDeps): Promise<RunOut
         next = (await deps.hooks.run("overflow-rescue", { error: errorMessage(streamError) })) ?? null
       } catch { next = null }
       if (next === null) break
-      // 钩子 await 期间的 abort 窄窗口：急救压缩可能正好在信号触发后归并完、
-      // 返回了有效视图——此刻信号已中止，重发注定立刻被拆（下一轮迭代的
-      // abort 检查点保底），但主动检查能省下一次注定无用的模型调用。
+      // 钩子 await 期间的 abort 窄窗口：急救压缩可能正好在信号触发后归并完、返回了有效视图——此刻信号已中止，重发注定立刻被拆（下一轮迭代的 abort 检查点保底），但主动检查能省下一次注定无用的模型调用。
       if (deps.signal?.aborted) break
       compacted = next // 换压缩视图，整次重发一次
     }
@@ -485,9 +464,7 @@ export async function runAgent(input: RunInput, deps: AgentDeps): Promise<RunOut
     // stamp the current assistant message here and fall through to the terminal
     // path below (message.completed + run.completed with stopReason "aborted").
     if (deps.signal?.aborted) stopReason = "aborted"
-    // 字段级聚合：只有收到 message_done 的迭代参与（见 usageRecorded 声明）；
-    // 参与的迭代里任一次缺该字段 → run 级 undefined（宁记未知，不把"不知道"
-    // 混成 0 或部分和）。
+    // 字段级聚合：只有收到 message_done 的迭代参与（见 usageRecorded 声明）；参与的迭代里任一次缺该字段 → run 级 undefined（宁记未知，不把"不知道"混成 0 或部分和）。
     if (usageRecorded) {
       totalUsage = mergeUsage(totalUsage, usage)
       anyUsageRecorded = true
@@ -499,8 +476,7 @@ export async function runAgent(input: RunInput, deps: AgentDeps): Promise<RunOut
       assistant.latencyMs = latencyMs
       emit(makeEvent("llm.completed", { usage, stopReason, latencyMs, ...(lastMiss ? { cacheMiss: lastMiss } : {}) }, ctx))
       void deps.hooks.run("llm-after", {
-        // 透传整个 Usage（含缓存字段）——这是外部钩子的协议面，裁掉字段会让
-        // 外部永远见不到缓存指标。
+        // 透传整个 Usage（含缓存字段）——这是外部钩子的协议面，裁掉字段会让外部永远见不到缓存指标。
         usage,
         stopReason,
         latencyMs,
@@ -629,18 +605,16 @@ export async function runAgent(input: RunInput, deps: AgentDeps): Promise<RunOut
 
     if (stopReason === "tool_use" && entries.length > 0) {
       await runToolTurn(entries, { input, deps, emit, ctx, all, loop: loopState, threshold: loopThreshold })
-      // 迭代边界中途压缩（compaction-check 位置）：工具批次
-      // 完成后、引导注入之前。返回 null/undefined = 不压/已取消/失败，照常继续；
-      // 抛出错误（skip 语义下不会发生，防御保留）同样照常继续（压缩失败不补救，
-      // 省略保底）。非 null 视图从下一次请求起生效（buildMessages）。
+      // 迭代边界中途压缩（compaction-check 位置）：工具批次完成后、引导注入之前。
+      // 返回 null/undefined = 不压/已取消/失败，照常继续；抛出错误（skip 语义下不会发生，防御保留）同样照常继续（压缩失败不补救，省略保底）。
+      // 非 null 视图从下一次请求起生效（buildMessages）。
       try {
         const next = await deps.hooks.run("compaction-check", {})
         if (next !== null && next !== undefined) compacted = next
       } catch { /* 压缩失败不补救：省略保底 */ }
-      // Steering drain（turn-boundary 位置）：工具批次后、下一次
-      // llm.stream 前。取到的消息按序注入：created → persist(onMessage) →
-      // completed → steered。fatal 钩子（内置 steering-drain）抛出错误按原语义终止
-      // run（run.failed "steering_failed"，resolve stopReason "error"）。
+      // Steering drain（turn-boundary 位置）：工具批次后、下一次 llm.stream 前。
+      // 取到的消息按序注入：created → persist(onMessage) → completed → steered。
+      // fatal 钩子（内置 steering-drain）抛出错误按原语义终止 run（run.failed "steering_failed"，resolve stopReason "error"）。
       let steerMsgs: Message[] = []
       try {
         const injected = await deps.hooks.run("turn-boundary", {})
@@ -709,10 +683,9 @@ async function runToolTurn(
     if (entry.result) continue // invalid args / unknown tool never reach the gate
     // Abort checkpoint: stop gating — and thereby executing — anything further.
     if (deps.signal?.aborted) break
-    // tool-before：观察位 + 失败否决权。声明 failure:"deny" 的钩子失败时，
-    // 本次工具调用被拒绝（fail-closed 自选档，fail-closed = 失败宁可不放行）；
-    // 其余失败照旧跳过。裁决（权限网关 + 确认）仍是引擎控制流，钩子返回值
-    // 不参与裁决。
+    // tool-before：观察位 + 失败否决权。
+    // 声明 failure:"deny" 的钩子失败时，本次工具调用被拒绝（fail-closed 自选档，fail-closed = 失败宁可不放行）；其余失败照旧跳过。
+    // 裁决（权限网关 + 确认）仍是引擎控制流，钩子返回值不参与裁决。
     const gate = await deps.hooks.runGate("tool-before", { toolCall: entry.call })
     if (gate.denied) {
       const text = `钩子 ${gate.hook} 失败，操作未执行：${gate.error}`

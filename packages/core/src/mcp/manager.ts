@@ -24,14 +24,14 @@ import { McpGroupStore } from "./groups.js"
 import { GLOBAL_GROUP, McpError, configsEqual } from "./types.js"
 import type { McpGroupStatus, McpServerConfig, McpServerStatus, McpSnapshot, McpToolEntry } from "./types.js"
 
-/** 单次工具调用返回体的截断上限。请求侧的组装会按 token 省略装不下的旧
- *  工具输出，但写入磁盘与事件推送在此之前——一个返回几十 MB 文本的 MCP 工具
- *  会无界写大事件流。与 bash 前台输出的模型视图同款上限。 */
+/** 单次工具调用返回体的截断上限。
+ *  请求侧的组装会按 token 省略装不下的旧工具输出，但写入磁盘与事件推送在此之前——一个返回几十 MB 文本的 MCP 工具会无界写大事件流。
+ *  与 bash 前台输出的模型视图同款上限。 */
 const MCP_OUTPUT_MAX_BYTES = 512 * 1024
-/** callTool 单次调用超时（默认）。连接与工具列举有 10s 上限而调用没有——
- *  server 进程活着但 handler 挂起时，run 会无限期停在工具阶段，该会话队列
- *  积压直到打满上限，唯一出口是用户 /stop。超时返回 error 结果并废弃该连
- *  接（下次调用重连）。run 的取消信号仍并行有效。 */
+/** callTool 单次调用超时（默认）。
+ *  连接与工具列举有 10s 上限而调用没有——server 进程活着但 handler 挂起时，run 会无限期停在工具阶段，该会话队列积压直到打满上限，唯一出口是用户 /stop。
+ *  超时返回 error 结果并废弃该连接（下次调用重连）。
+ *  run 的取消信号仍并行有效。 */
 const DEFAULT_TOOL_CALL_TIMEOUT_MS = 120_000
 
 export {
@@ -275,9 +275,8 @@ export class McpManager {
         }
         let timedOut = false
         try {
-          // 调用与定时器同时等待谁先到算谁：挂起的 handler 不能无限期占住
-          // run。超时后废弃该连接——handler 挂起的 server 不值得信任，下次
-          // 调用走重连拿到干净状态。
+          // 调用与定时器同时等待谁先到算谁：挂起的 handler 不能无限期占住 run。
+          // 超时后废弃该连接——handler 挂起的 server 不值得信任，下次调用走重连拿到干净状态。
           const call = client.callTool(
             {
               name: tool.originalName,

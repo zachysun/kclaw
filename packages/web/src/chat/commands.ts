@@ -128,8 +128,7 @@ export async function runWebCommand(parsed: ParsedSlash, ctx: WebCommandCtx): Pr
     }
     case "skill": {
       // 无参直接在通知区列清单（贴触发点）；看正文引导到只读技能页。
-      // 技能的"运行"没有命令也没有按钮：在对话里自然语言指名即可，
-      // 模型经 skill_read 加载正文后照做——提示里带例子把这件事说明白。
+      // 技能的"运行"没有命令也没有按钮：在对话里自然语言指名即可，模型经 skill_read 加载正文后照做——提示里带例子把这件事说明白。
       try {
         const q = ctx.workdir !== "" ? `?workdir=${encodeURIComponent(ctx.workdir)}` : ""
         const rows = await ctx.api.get<Array<{ name: string; description: string; origin: string; visibility: string; plugin?: string }>>(`/skills${q}`)

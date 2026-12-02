@@ -1,8 +1,6 @@
 /**
- * Skill scheduler tests：空闲检查处理方的宿主行为（成功才清 / 失败重试 /
- * 重试上限 / 同批去重 / 判定与关闭态）。fake 实现调度器调用的
- * SkillEvolutionSystem 公开方法（照 memory-scheduler.test.ts 的先例）；
- * pendingFollowChecks/clearFollowCheck 用同一可变数组模拟记录，清了才不吐。
+ * Skill scheduler tests：空闲检查处理方的宿主行为（成功才清 / 失败重试 / 重试上限 / 同批去重 / 判定与关闭态）。
+ * fake 实现调度器调用的 SkillEvolutionSystem 公开方法（照 memory-scheduler.test.ts 的先例）；pendingFollowChecks/clearFollowCheck 用同一可变数组模拟记录，清了才不吐。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -74,8 +72,7 @@ describe("startSkillScheduler", () => {
   })
 
   it("a failed trigger keeps the check for retry (no clear) until a success", async () => {
-    // 挂起式触发器：失败由测试显式放行（真失败耗时远大于 sweep，压缩时钟下
-    // 否则一个 tick 就会连败三次触发放弃——那是下一个用例的事）。
+    // 挂起式触发器：失败由测试显式放行（真失败耗时远大于 sweep，压缩时钟下否则一个 tick 就会连败三次触发放弃——那是下一个用例的事）。
     let settle: ((err: Error | undefined) => void) | undefined
     const sys = fakeSystem({
       lastActivity: vi.fn(() => ""),

@@ -1,10 +1,7 @@
 /**
- * GoalLoopHost 驱动器接入口测试（issue #47）：真 SessionStore + 假
- * RunManager（记录 submit/stop）+ 脚本判定 LLM。每轮用
- * appendRunStarted/appendRunEnded 模拟引擎写入，onIdle 触发检查，
- * await dispose() 作为检查完成的同步点（它等所有 in-flight 检查落定）。
- * 覆盖：首轮入队、not_met 续轮、met/impossible 终态、run-error、
- * 熔断、轮数上限、无进展、budget收尾、暂停/恢复/停止/移除、重启 armed 语义。
+ * GoalLoopHost 驱动器接入口测试（issue #47）：真 SessionStore + 假 RunManager（记录 submit/stop）+ 脚本判定 LLM。
+ * 每轮用 appendRunStarted/appendRunEnded 模拟引擎写入，onIdle 触发检查，await dispose() 作为检查完成的同步点（它等所有 in-flight 检查落定）。
+ * 覆盖：首轮入队、not_met 续轮、met/impossible 终态、run-error、熔断、轮数上限、无进展、budget收尾、暂停/恢复/停止/移除、重启 armed 语义。
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import { mkdtempSync, rmSync } from "node:fs"

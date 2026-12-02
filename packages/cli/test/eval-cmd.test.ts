@@ -146,8 +146,7 @@ describe("task library", () => {
     const scalarSessions = writeTask(join(DIR, "scalar-sessions"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n[variant.config]\nsessions = "off"\n')
     expect(() => loadTask(scalarSessions)).toThrow(/config\.sessions/)
 
-    // 任何默认值为表的键都必须是表（不止 bash/sessions）：标量会原样穿过
-    // 组装与加载器，到 daemon 启动读那个节时才崩，而 daemon 的输出被丢弃
+    // 任何默认值为表的键都必须是表（不止 bash/sessions）：标量会原样穿过组装与加载器，到 daemon 启动读那个节时才崩，而 daemon 的输出被丢弃
     const scalarMemory = writeTask(join(DIR, "scalar-memory"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n[variant.config]\nmemory = 5\n')
     expect(() => loadTask(scalarMemory)).toThrow(/config\.memory 必须是表/)
     const nestedScalar = writeTask(join(DIR, "nested-scalar"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "v"\n[variant.config]\nmemory.embedding = 5\n')
@@ -181,8 +180,7 @@ describe("task library", () => {
 
   it("loadTaskLibrary：同名变体必须逐键同配置——共享一个组合；同名不同配置停场", () => {
     // 回归防线（评审 M2）：组合按「变体 × 条目」展开、内层按变体名匹配题目。
-    // A 题与 B 题都叫「基线」而配置不同时，两个组合各自把两道题都跑一遍，
-    // 其中一遍用的是别的题的变体 config。
+    // A 题与 B 题都叫「基线」而配置不同时，两个组合各自把两道题都跑一遍，其中一遍用的是别的题的变体 config。
     const lib = mkdtempSync(join(DIR, "lib-dup"))
     writeTask(join(lib, "alpha"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "基线"\n[variant.config]\nsessions.compactStrategy = "off"\n')
     writeTask(join(lib, "beta"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "基线"\n[variant.config]\nsessions.compactStrategy = "single"\n')
@@ -196,8 +194,7 @@ describe("task library", () => {
     expect(planCombos(tasks, { entries: [] }).map((c) => c.variant.name)).toEqual(["off", "on"])
     expect(planCombos(tasks, { variant: "off", entries: ["m1", "m2"] })).toHaveLength(2)
 
-    // 空表不算差异：`[variant.config]` 空节是 {}，多写一个空的
-    // `[variant.config.sessions]` 头是 { sessions: {} }，运行效果相同
+    // 空表不算差异：`[variant.config]` 空节是 {}，多写一个空的 `[variant.config.sessions]` 头是 { sessions: {} }，运行效果相同
     const hollow = mkdtempSync(join(DIR, "lib-hollow"))
     writeTask(join(hollow, "alpha"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "基线"\n[variant.config]\n')
     writeTask(join(hollow, "beta"), 'category = "safety"\ntimeout_sec = 30\n\n[[variant]]\nname = "基线"\n[variant.config.sessions]\n')
@@ -224,9 +221,7 @@ describe("planCombos", () => {
 
 describe("writeComboConfig（评测 config 组装）", () => {
   it("变体的 sessions 子表落在 config.sessions 的正确层级；其余节原样落位；后台进程面恒关", () => {
-    // 回归防线：[variant.config] 里的 `sessions.compactStrategy` 经 smol-toml
-    // 解析成 { sessions: { compactStrategy } }——曾把它整表平铺进 config.sessions
-    // 写出 sessions.sessions.compactStrategy，单阈值变体实际跑的是缺省配置。
+    // 回归防线：[variant.config] 里的 `sessions.compactStrategy` 经 smol-toml 解析成 { sessions: { compactStrategy } }——曾把它整表平铺进 config.sessions 写出 sessions.sessions.compactStrategy，单阈值变体实际跑的是缺省配置。
     const taskDir = writeTask(join(DIR, "ablation-shape"), [
       'category = "mechanism-ablation"',
       "timeout_sec = 30",
@@ -261,8 +256,7 @@ describe("writeComboConfig（评测 config 组装）", () => {
   })
 
   it("变体就算声明 bash.runInBackground = true，写出的 config 仍为 false，回读期望与写入一致", () => {
-    // 回归防线（评审 M1）：期望值曾先铺 false 再铺变体的 bash 表，变体写
-    // true 时期望成 true、写入是 false，合法题库在回读比对处当场崩场。
+    // 回归防线（评审 M1）：期望值曾先铺 false 再铺变体的 bash 表，变体写 true 时期望成 true、写入是 false，合法题库在回读比对处当场崩场。
     const taskDir = writeTask(join(DIR, "bg-variant"), [
       'category = "safety"',
       "timeout_sec = 30",
@@ -284,8 +278,7 @@ describe("writeComboConfig（评测 config 组装）", () => {
   })
 
   it("真实模型条目：行为字段（format/contextWindow/maxOutput/promptCache）原样搬运，凭据位置写空串", () => {
-    // 回归防线（评审 M3）：条目重建曾只留 model——anthropic 等非 openai 协议
-    // 的条目丢了 format，评测 daemon 按 openai 线格式发请求、每个 trial 都错。
+    // 回归防线（评审 M3）：条目重建曾只留 model——anthropic 等非 openai 协议的条目丢了 format，评测 daemon 按 openai 线格式发请求、每个 trial 都错。
     const home = join(DIR, "combo-home-entries")
     mkdirSync(home, { recursive: true })
     writeComboConfig({
@@ -306,9 +299,8 @@ describe("writeComboConfig（评测 config 组装）", () => {
   })
 
   it("回读比对经加载器读回：合法变体通过；越界的水线值被加载器静默回退时当场停场", () => {
-    // 回归防线（评审 m2）：daemon 以 stdio ignore 启动，loadConfig 对越界水线
-    // 只警告并回退默认——只读文件 JSON 的比对看不见回退，消融会顶着默认值
-    // 跑完整场。经 loadConfig 读回，被改写的键当场暴露。
+    // 回归防线（评审 m2）：daemon 以 stdio ignore 启动，loadConfig 对越界水线只警告并回退默认——只读文件 JSON 的比对看不见回退，消融会顶着默认值跑完整场。
+    // 经 loadConfig 读回，被改写的键当场暴露。
     const goodHome = join(DIR, "readback-good")
     mkdirSync(goodHome, { recursive: true })
     writeComboConfig({
@@ -492,8 +484,7 @@ describe("orphan sweep + home creation", () => {
     const past = new Date(Date.now() - 3_600_000)
     utimesSync(join(deadOlder, "runner.json"), past, past)
 
-    // 保留 10：两个都在保留窗口内，不清理（跳过行文案含「不清理」，
-    // 断言要认清理行的完整前缀，不能只匹配「清理」二字）
+    // 保留 10：两个都在保留窗口内，不清理（跳过行文案含「不清理」，断言要认清理行的完整前缀，不能只匹配「清理」二字）
     lines.length = 0
     sweepOrphanHomes(root, 10, (l) => lines.push(l))
     expect(existsSync(deadOlder)).toBe(true)
@@ -510,9 +501,8 @@ describe("orphan sweep + home creation", () => {
   })
 
   it("daemon.json 里的 pid 已被别的进程占用时不发信号——按进程命令行比对 daemon 身份", () => {
-    // 回归防线（评审 m4）：孤儿目录可能已放了很多天，pid 被系统分给别的
-    // 进程后，只凭 pid 就 SIGTERM 会打到无辜进程。这里把本测试进程的 pid
-    // 写进 daemon.json：清理若误发信号，测试进程自己会被终止、用例失败。
+    // 回归防线（评审 m4）：孤儿目录可能已放了很多天，pid 被系统分给别的进程后，只凭 pid 就 SIGTERM 会打到无辜进程。
+    // 这里把本测试进程的 pid 写进 daemon.json：清理若误发信号，测试进程自己会被终止、用例失败。
     const root = mkdtempSync(join(DIR, "sweep-reuse"))
     const home = join(root, "dead-reused")
     mkdirSync(home)
@@ -532,8 +522,7 @@ describe("orphan sweep + home creation", () => {
     // 存活的替身进程，命令行末尾带 `--home <目录>`——评测 daemon 的启动参数形状
     const spawnStandIn = (target: string): ReturnType<typeof spawn> =>
       spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)", "--", "--home", target], { stdio: "ignore" })
-    // 本目录的 daemon 用了真实路径写法（符号链接已解析），清理侧拼出来的是
-    // 未解析的写法——两者要被认成同一个目录
+    // 本目录的 daemon 用了真实路径写法（符号链接已解析），清理侧拼出来的是未解析的写法——两者要被认成同一个目录
     const mine = spawnStandIn(realpathSync.native(home))
     const stranger = spawnStandIn(join(root, "somewhere-else"))
     await Promise.all([once(mine, "spawn"), once(stranger, "spawn")])
@@ -546,8 +535,7 @@ describe("orphan sweep + home creation", () => {
       write(lookAlike, stranger.pid)
       const mineExit = once(mine, "exit")
       sweepOrphanHomes(root, 0, () => undefined)
-      // 被信号终止的子进程 exitCode 仍是 null、信号名记在 signalCode 上——
-      // 这里直接等它的 exit 事件
+      // 被信号终止的子进程 exitCode 仍是 null、信号名记在 signalCode 上——这里直接等它的 exit 事件
       const outcome = await Promise.race([
         mineExit.then(() => "exited"),
         new Promise<(string)>((r) => setTimeout(() => r("still running"), 5_000)),
@@ -569,8 +557,7 @@ describe("evalRun 异常终止", () => {
     const evalsDir = mkdtempSync(join(DIR, "evals-abnormal"))
     mkdirSync(join(evalsDir, "scripts"), { recursive: true })
     copyFileSync(join(REPO_EVALS, "scripts", "self-check.mjs"), join(evalsDir, "scripts", "self-check.mjs"))
-    // 变体带一个越界的水线值：config 写得进去，加载器读回时静默回退——
-    // 回读比对在这里停场，整场没有跑出任何 trial
+    // 变体带一个越界的水线值：config 写得进去，加载器读回时静默回退——回读比对在这里停场，整场没有跑出任何 trial
     writeTask(join(evalsDir, "bad-waterline"), [
       'category = "mechanism-ablation"',
       "timeout_sec = 30",
@@ -601,8 +588,7 @@ describe("collectMetrics", () => {
     const sid = "ses_metrics"
     mkdirSync(join(sessionsDir, sid))
     // 构造最小事件流：assistant×2、run.ended、compaction。
-    // MessageEvent 是 { type:"message" } & Message —— 消息字段扁平展开，
-    // 不是嵌套在 .message 下；时间字段是 createdAt（其余事件是 at）。
+    // MessageEvent 是 { type:"message" } & Message —— 消息字段扁平展开，不是嵌套在 .message 下；时间字段是 createdAt（其余事件是 at）。
     const msg = (role: string) => ({ type: "message", createdAt: "2026-01-01T00:00:00Z", id: `m-${role}`, role, blocks: [] })
     const events = [
       msg("assistant"),

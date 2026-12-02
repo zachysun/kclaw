@@ -37,9 +37,8 @@ async function loadScript(script: string, home?: string): Promise<(req: LlmReque
   if (!existsSync(path)) {
     throw new Error(`scripted provider: script file not found: ${path}`)
   }
-  // Node 的 ESM 缓存按完整 URL（含查询串）区分——同一路径的重复 import 会
-  // 拿到同一份模块。脚本因此不做模块级状态：每实例的状态包由调用方传入，
-  // 游标语义完全确定，不依赖缓存行为。
+  // Node 的 ESM 缓存按完整 URL（含查询串）区分——同一路径的重复 import 会拿到同一份模块。
+  // 脚本因此不做模块级状态：每实例的状态包由调用方传入，游标语义完全确定，不依赖缓存行为。
   const mod = (await import(path)) as { default?: unknown }
   if (typeof mod.default !== "function") {
     throw new Error(`scripted provider: ${path} must default-export a function (req, state) => LlmStreamEvent[]`)

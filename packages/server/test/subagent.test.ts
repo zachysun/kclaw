@@ -601,8 +601,7 @@ describe("subagent background mode", () => {
     const collected = await host.collector({ parentSessionId: parent.id, childSessionId: childId })
     expect(collected.status).toBe("ok")
     expect(collected.output).toBe("调研结论：一切正常")
-    // 收尾排空：消化 run 的收尾钩子（用量落库）晚于回复文本可见，
-    // 等 session 彻底空闲再结束，避免与 afterEach 的 rmSync 竞争。
+    // 收尾排空：消化 run 的收尾钩子（用量落库）晚于回复文本可见，等 session 彻底空闲再结束，避免与 afterEach 的 rmSync 竞争。
     await until(() => !manager.busy(parent.id), "session idle")
   })
 
@@ -646,8 +645,7 @@ describe("subagent background mode", () => {
       // If the child already finished (scheduling), the answer is there instead.
       expect(early.output).toContain("终于完成")
     }
-    // 收尾排空：子 run 落定后完成回投会向父会话提交消化 run，两个会话都要
-    // 空闲（收尾钩子的用量落库晚于消息可见，同 rmSync 竞争防护）。
+    // 收尾排空：子 run 落定后完成回投会向父会话提交消化 run，两个会话都要空闲（收尾钩子的用量落库晚于消息可见，同 rmSync 竞争防护）。
     await until(() => !manager.busy(childId) && !manager.busy(parent.id), "both idle")
   })
 
@@ -701,8 +699,7 @@ describe("subagent background mode", () => {
     let childCalls = 0
     const llm: LlmClient = {
       async *stream(req) {
-        // subagent的精简提示词里没有任务文本以外的区分——借首条 user 消息里的
-        // 任务名分流：前台孩子立刻完成，后台孩子永不结束（只有级联取消能终结）。
+        // subagent的精简提示词里没有任务文本以外的区分——借首条 user 消息里的任务名分流：前台孩子立刻完成，后台孩子永不结束（只有级联取消能终结）。
         if (isChild(req)) {
           childCalls++
           if (JSON.stringify(req.messages).includes("快速任务")) yield* [textTurn("做完了")]

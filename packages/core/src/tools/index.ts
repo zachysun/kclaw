@@ -89,9 +89,9 @@ export function createBuiltinTools(opts: {
   /** skill_read 使用遥测（curator 生命数据）；默认不记。 */
   recordSkillUse?: (name: string, origin: "global" | "project") => void
   /**
-   * skill_create（提案制技能进化）的模型面：在位才注册该工具。daemon 组装
-   * 时传（enabled 随 config；propose 指向 skillsEvolution 的提案面）；裸引擎
-   * 测试省略。enabled=false 时调用得到固定关闭文案。
+   * skill_create（提案制技能进化）的模型面：在位才注册该工具。
+   * daemon 组装时传（enabled 随 config；propose 指向 skillsEvolution 的提案面）；裸引擎测试省略。
+   * enabled=false 时调用得到固定关闭文案。
    */
   skillCreate?: { enabled: boolean; sessionId: string; propose: import("../skills/evolution.js").SkillEvolutionTriggers["propose"] }
   /**
@@ -181,24 +181,20 @@ export function createBuiltinTools(opts: {
     ...createHistoryToolEntries(opts.historySearch),
     ...(opts.todo !== undefined ? createTodoToolEntries(opts.todo) : []),
     ...(opts.goal !== undefined && opts.childRun !== true ? createGoalToolEntries(opts.goal) : []),
-    // process 三件仅在组装传入后台进程注册表时存在（daemon 恒有；裸引擎测试
-    // 没有）。归属按会话隔离：registry 只暴露本 sessionId 的条目。
+    // process 三件仅在组装传入后台进程注册表时存在（daemon 恒有；裸引擎测试没有）。
+    // 归属按会话隔离：registry 只暴露本 sessionId 的条目。
     ...(opts.processes !== undefined && opts.sessionId !== undefined
       ? createProcessToolEntries({ registry: opts.processes, sessionId: opts.sessionId })
       : []),
-    // cron 模型面四件仅在组装传入调度器时存在（daemon 恒有）。writeTools=false
-    // （cron 触发的 run，防递归：定时会话不能再建定时）只注册 cron_list。
+    // cron 模型面四件仅在组装传入调度器时存在（daemon 恒有）。writeTools=false（cron 触发的 run，防递归：定时会话不能再建定时）只注册 cron_list。
     ...(opts.cron !== undefined ? createCronToolEntries(opts.cron) : []),
-    // skills 家族排在条件组之后不是随意的：directory 档的工具目录节按 entries
-    // 顺序渲染且属于冻结的提示词基线（wire 面 tools 数组每请求按名排序，见
-    // run-assembly），skill_create 保持在 cron 之后 = 基线字节不变。full 档的
-    // skill_read/skill_list 位置无感知（进的是排序后的数组）。
+    // skills 家族排在条件组之后不是随意的：directory 档的工具目录节按 entries 顺序渲染且属于冻结的提示词基线（wire 面 tools 数组每请求按名排序，见 run-assembly），skill_create 保持在 cron 之后 = 基线字节不变。
+    // full 档的 skill_read/skill_list 位置无感知（进的是排序后的数组）。
     ...createSkillToolEntries(opts.skills ?? [], opts.skillCreate, opts.recordSkillUse),
-    // ui_render 无条件注册（safe 展示面，主线程与子会话同享）；directory 档，
-    // 完整 schema 经 tool_search 取回（26 分支不进每请求基线）。
+    // ui_render 无条件注册（safe 展示面，主线程与子会话同享）；directory 档，完整 schema 经 tool_search 取回（26 分支不进每请求基线）。
     ...createUiRenderToolEntries(),
-    // ui_read 同享 ui_render 的展示面（deferred 档：零常驻成本，经 tool_search
-    // 提升；压缩后按 callId 回捞已渲染卡的数据源）。数据源缺席时得到固定文案。
+    // ui_read 同享 ui_render 的展示面（deferred 档：零常驻成本，经 tool_search 提升；压缩后按 callId 回捞已渲染卡的数据源）。
+    // 数据源缺席时得到固定文案。
     ...createUiReadToolEntries(opts.uiCards),
   ]
 

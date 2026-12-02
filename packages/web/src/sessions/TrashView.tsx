@@ -1,7 +1,6 @@
 /**
  * TrashView — the session recycle bin (the WebUI). Pulls the soft-deleted
- * sessions (GET /sessions?deleted=true) and offers, per row, 恢复
- * (POST /sessions/:id/restore) and 彻底删除 (POST /sessions/:id/purge). After
+ * sessions (GET /sessions?deleted=true) and offers, per row, 恢复 (POST /sessions/:id/restore) and 彻底删除 (POST /sessions/:id/purge). After
  * either mutation it re-pulls the list so the row disappears. No selection
  * state: the trash only mutates, it never opens a session.
  */
@@ -31,8 +30,7 @@ export function TrashView({ api }: { api: ApiClient }) {
       setError(null)
       try {
         await api.post(`/sessions/${encodeURIComponent(id)}/restore`)
-        // 恢复让会话重新出现在侧栏列表：通知 App 重拉 /sessions（否则要等
-        // 下一拍轮询或刷新页面才能看到）。
+        // 恢复让会话重新出现在侧栏列表：通知 App 重拉 /sessions（否则要等下一拍轮询或刷新页面才能看到）。
         emitSessionsChanged()
         await load()
       } catch (err) {

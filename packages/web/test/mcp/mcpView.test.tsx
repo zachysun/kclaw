@@ -1,9 +1,7 @@
 /**
- * McpView — MCP 服务器管理页测试。照 permissionsView.test.tsx 的 fake-api
- * 模式：vi.fn 的 ApiClient，get 按路径返回快照。覆盖：分组渲染（全局 +
- * 项目组）、组折叠、状态徽标与连接按钮、动作携带组定位、目标下拉（默认
- * 目标来自服务端 defaultGroup，会话目录以查询参数随行）、编辑换层
- * （toGroup）、删除带组、手动刷新、空态、加载失败提示、后台轮询静默。
+ * McpView — MCP 服务器管理页测试。
+ * 照 permissionsView.test.tsx 的 fake-api 模式：vi.fn 的 ApiClient，get 按路径返回快照。
+ * 覆盖：分组渲染（全局 + 项目组）、组折叠、状态徽标与连接按钮、动作携带组定位、目标下拉（默认目标来自服务端 defaultGroup，会话目录以查询参数随行）、编辑换层（toGroup）、删除带组、手动刷新、空态、加载失败提示、后台轮询静默。
  */
 import { describe, it, expect, vi, afterEach } from "vitest"
 import { createRoot, type Root } from "react-dom/client"

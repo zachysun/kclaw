@@ -1,8 +1,6 @@
 /**
- * 压缩体系的固定提示词文本（使用方：session/compactor.ts 与
- * agent/context.ts 的摘要注入）。三段摘要提示词的措辞与压缩质量守卫
- * 强耦合：精确标识符保留条款支撑 session_search 的检索可用性，改动前
- * 先读 docs/core/compaction.md。
+ * 压缩体系的固定提示词文本（使用方：session/compactor.ts 与 agent/context.ts 的摘要注入）。
+ * 三段摘要提示词的措辞与压缩质量守卫强耦合：精确标识符保留条款支撑 session_search 的检索可用性，改动前先读 docs/core/compaction.md。
  */
 
 /** Segment summarizer prompt (standalone-request shape; see SEGMENT_TASK_INSTRUCTION). */
@@ -30,8 +28,7 @@ export const SUMMARY_PREAMBLE =
 
 /**
  * 压缩总摘要注入时的收尾提示：指向 session_search（压缩质量守卫的提示词层）。
- * 措辞与工具的真实行为一致：searchSessionEvents 扫描的是被压缩覆盖的原始
- * 消息块（含工具输出），返回段摘要与命中片段。
+ * 措辞与工具的真实行为一致：searchSessionEvents 扫描的是被压缩覆盖的原始消息块（含工具输出），返回段摘要与命中片段。
  */
 export const SUMMARY_SEARCH_HINT =
   "如需本摘要未覆盖的更早细节（完整工具输出、逐条消息原文），可用 session_search 工具按关键词检索：它扫描本会话被压缩覆盖的原始消息，返回所在段摘要与命中片段。"

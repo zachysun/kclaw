@@ -41,10 +41,8 @@ function visible(skills: SkillRecord[]): SkillRecord[] {
 
 /**
  * `create` 在位才注册 skill_create（daemon 组装时传；裸引擎测试不传）：
- * enabled=false 时模型调用得到固定关闭文案，enabled=true 时走提案面
- * （kind/scope 系统推导）。safe + parallel（spec 实现决策口径）：提案文件
- * 是 writeFileAtomic 原子写的独立文件，同名冲突由 create 的随机后缀化解，
- * 并发调用安全。
+ * enabled=false 时模型调用得到固定关闭文案，enabled=true 时走提案面（kind/scope 系统推导）。
+ * safe + parallel（spec 实现决策口径）：提案文件是 writeFileAtomic 原子写的独立文件，同名冲突由 create 的随机后缀化解，并发调用安全。
  *
  * `recordUse` 在位时 skill_read 落一条使用遥测（curator 的生命数据）；
  * 默认不记（裸引擎测试）。

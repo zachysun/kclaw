@@ -88,11 +88,9 @@ export function seatbeltProfile(o: {
   writeRoots: string[]
   tmpDirs: string[]
   network?: "allow" | "deny"
-  /** 读遮蔽路径（评测用）：deny 置于宽读放行之前即可生效。**遮蔽目录不得
-   * 包含 workspace**——Seatbelt 的 deny 优先于 allow（实测：即使把 workspace
-   * 的放行写在遮蔽前面也救不回来），遮蔽父目录会连 workspace 一起挡掉。
-   * 评测侧遮蔽题库根与评测 home 里的敏感文件（token 等），workspace 不在
-   * 任何遮蔽目录之下。 */
+  /** 读遮蔽路径（评测用）：deny 置于宽读放行之前即可生效。
+   * **遮蔽目录不得包含 workspace**——Seatbelt 的 deny 优先于 allow（实测：即使把 workspace 的放行写在遮蔽前面也救不回来），遮蔽父目录会连 workspace 一起挡掉。
+   * 评测侧遮蔽题库根与评测 home 里的敏感文件（token 等），workspace 不在任何遮蔽目录之下。 */
   maskRead?: string[]
 }): string {
   const ws = realpathOf(o.workspace)
@@ -130,9 +128,8 @@ export function bwrapArgs(o: {
   writeRoots: string[]
   command: string
   network?: "allow" | "deny"
-  /** 读遮蔽路径（评测用）：目录挂空 tmpfs、单个文件（token 等）用 /dev/null
-   * 覆盖；遮蔽挂载位于 workspace bind 之前。与 Seatbelt 同一约束：遮蔽目录
-   * 不得包含 workspace。 */
+  /** 读遮蔽路径（评测用）：目录挂空 tmpfs、单个文件（token 等）用 /dev/null 覆盖；遮蔽挂载位于 workspace bind 之前。
+   * 与 Seatbelt 同一约束：遮蔽目录不得包含 workspace。 */
   maskRead?: string[]
 }): string[] {
   const ws = realpathOf(o.workspace)
@@ -203,9 +200,7 @@ export function createBashSandbox(
   const tmpDirs = o.tmpDirs ?? [tmpdir(), "/private/tmp"]
   const network = cfg.network ?? "allow"
   const which = o.which ?? findOnPath
-  // 读遮蔽来自 config（评测 daemon 的 config 写入题库根与评测 home；日常
-  // config 不设置此键）——run 装配原样透传 config.sandbox，此处逐次 spawn
-  // 时随 workspace 一起生成 profile。
+  // 读遮蔽来自 config（评测 daemon 的 config 写入题库根与评测 home；日常 config 不设置此键）——run 装配原样透传 config.sandbox，此处逐次 spawn 时随 workspace 一起生成 profile。
   const maskRead = cfg.maskReadPaths
   // The bash tool always spawns with cwd = workspace, so that is the layout's
   // workspace when the caller did not pin one.

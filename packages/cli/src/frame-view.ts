@@ -109,12 +109,10 @@ export function frameView(frame: WsFrame): FrameView {
       if (p.result === "cancelled") return { kind: "system", text: "✱ 压缩已取消" }
       return { kind: "system", text: `✱ 早期对话已压缩为 ${p.segments} 段，保留最近 ${p.kept} 条原文（早期细节可用 session_search 检索）` }
     }
-    // memory.written（项目级事务，广播不带 sessionId）：记忆已写入，一行提示
-    // 路径，不是 run 终止事件。
+    // memory.written（项目级事务，广播不带 sessionId）：记忆已写入，一行提示路径，不是 run 终止事件。
     case "memory.written":
       return { kind: "system", text: `已写入记忆: ${ev.payload.path}` }
-    // hook.failed：用户 hook 一律 fail-open（不伤 run），但失败必须可见——
-    // 一行警告，带钩子名与位置；phase load 表示装载期失败。
+    // hook.failed：用户 hook 一律 fail-open（不伤 run），但失败必须可见——一行警告，带钩子名与位置；phase load 表示装载期失败。
     case "hook.failed": {
       const p = ev.payload
       return { kind: "system", text: `⚠ hook ${p.hook} 失败（${p.position}${p.phase === "load" ? " 装载" : ""}）：${p.error}` }
@@ -142,8 +140,7 @@ export function frameView(frame: WsFrame): FrameView {
     case "cron.started":
     case "cron.completed":
     case "cron.failed":
-    // process.*: 后台进程生命周期广播；完成通知以排队的 run 到达属主会话，
-    // 裸广播在聊天视图不渲染。
+    // process.*: 后台进程生命周期广播；完成通知以排队的 run 到达属主会话，裸广播在聊天视图不渲染。
     case "process.started":
     case "process.completed":
     case "process.failed":

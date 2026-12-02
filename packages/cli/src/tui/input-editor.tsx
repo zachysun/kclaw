@@ -44,8 +44,7 @@ export function InputEditor({ store, controller, active }: { store: ChatStore; c
   const inputHistory = state.inputHistory
 
   const filesEntry = state.files
-  // 含空白字符的路径不进候选：键盘菜单无法像 WebUI 抽屉那样把不可选项标灰
-  // 跳过，直接过滤是同一语义的最干净画法（过滤放在取用处，清单怎么来的都成立）。
+  // 含空白字符的路径不进候选：键盘菜单无法像 WebUI 抽屉那样把不可选项标灰跳过，直接过滤是同一语义的最干净画法（过滤放在取用处，清单怎么来的都成立）。
   const files = filesEntry !== undefined && filesEntry.sessionId === controller.sessionId
     ? filesEntry.files.filter((f) => !/\s/.test(f))
     : []

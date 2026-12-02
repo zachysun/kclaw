@@ -265,9 +265,8 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
   const providerResolver = createProviderResolver(config)
   configNotifier.subscribe("providers", () => providerResolver.invalidate())
   const llmForEntry = (entryKey?: string): LlmClient => providerResolver.llm(entryKey)
-  // scripted 条目的启动即校验（spec 破例声明）：文件不存在或默认导出不是
-  // 函数，daemon 拒绝启动。评测 config 是运行器按变体声明程序生成的，静默
-  // 回退会让评测在坏配置下静默运行；快速失败、就地暴露。
+  // scripted 条目的启动即校验（spec 破例声明）：文件不存在或默认导出不是函数，daemon 拒绝启动。
+  // 评测 config 是运行器按变体声明程序生成的，静默回退会让评测在坏配置下静默运行；快速失败、就地暴露。
   for (const entry of Object.values(config.providers.entries)) {
     if (entry !== undefined && resolveProviderFormat(entry) === "scripted") {
       await validateScriptedEntry(entry.script, paths.home)
@@ -282,10 +281,8 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
   // assembled further down).
   const bus = new EventBus()
   let mcpProjects: ReturnType<typeof createMcpProjects> | undefined
-  // 跨会话原始消息检索索引：写路径绑定在 store 的 post-append 回调上（与总线
-  // 同一接入口，best-effort——索引失败绝不干扰 run）；存量会话由启动后的
-  // 后台回填补齐（per-session 幂等）。purge 掉的会话在检索渲染时按 meta
-  // 缺失过滤，事件路径的 session.deleted 也即时清行。
+  // 跨会话原始消息检索索引：写路径绑定在 store 的 post-append 回调上（与总线同一接入口，best-effort——索引失败绝不干扰 run）；存量会话由启动后的后台回填补齐（per-session 幂等）。
+  // purge 掉的会话在检索渲染时按 meta 缺失过滤，事件路径的 session.deleted 也即时清行。
   const historyIndex = HistorySearchIndex.open(paths.searchDb)
   const sessions = new SessionStore(paths.sessionsDir, (sessionId, event) => {
     bus.emit(makeEvent("session.appended", { eventType: event.type }, { sessionId }))
@@ -300,8 +297,7 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
       // 索引是可重建的投影，写失败只降级检索新鲜度
     }
   })
-  // embedding 判定链：model 空 → 不构造客户端（向量路关闭）；provider 名
-  // 默认取 default provider entry；entry 不存在则向量路关闭并告警（不致命）。
+  // embedding 判定链：model 空 → 不构造客户端（向量路关闭）；provider 名默认取 default provider entry；entry 不存在则向量路关闭并告警（不致命）。
   const embedCfg = config.memory.embedding
   let embed: EmbeddingClient | undefined
   if (embedCfg.model !== "") {
@@ -319,8 +315,7 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
       console.error("kclaw memory: embedding provider not found, vector path disabled")
     }
   }
-  // 用户 hook 注册表：daemon 级记录，run 组装每 run 现扫
-  // ~/.kclaw/hooks；装载失败经 registry 去重后广播一次 hook.failed(load)。
+  // 用户 hook 注册表：daemon 级记录，run 组装每 run 现扫 ~/.kclaw/hooks；装载失败经 registry 去重后广播一次 hook.failed(load)。
   const hookRegistry = new HookRegistry({
     userDir: paths.hooksDir,
     onEvent: (e) => {
@@ -332,15 +327,10 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
     },
   })
   // 记忆系统的 server 侧组装点：embed/emit/对账在此一次性组装。
-  // resolveLlm 引用上方 llmForEntry：回退走共享 resolver（未变更条目零成本
-  // 复用），extractModel 命中条目走 resolveEntryLlm 同源解析——Model 页
-  // 改动对记忆提取同样热生效。测试注入的 llmFactory 保持原样直用。
-  // 后台调用的模型解析基础：主模型对的单点解析（llmFactory 注入直用，否则共享
-  // resolver + 重试包装），记忆提取、技能进化与 run 侧后台调用（标题/压缩）
-  // 共用同一条 extractModel 解析链。
-  // 后台调用用量记录（goal 判定器记录的推广）：压缩/命名/记忆/技能四条后台通道的
-  // LLM 花费进同一张用量表，runId 以通道名为前缀；无归属会话或 usage 缺失
-  // 的调用不记。
+  // resolveLlm 引用上方 llmForEntry：回退走共享 resolver（未变更条目零成本复用），extractModel 命中条目走 resolveEntryLlm 同源解析——Model 页改动对记忆提取同样热生效。
+  // 测试注入的 llmFactory 保持原样直用。
+  // 后台调用的模型解析基础：主模型对的单点解析（llmFactory 注入直用，否则共享 resolver + 重试包装），记忆提取、技能进化与 run 侧后台调用（标题/压缩）共用同一条 extractModel 解析链。
+  // 后台调用用量记录（goal 判定器记录的推广）：压缩/命名/记忆/技能四条后台通道的 LLM 花费进同一张用量表，runId 以通道名为前缀；无归属会话或 usage 缺失的调用不记。
   const usage = new UsageStore(paths.usageDb)
   const recordChoreUsage = createChoreUsageRecorder(usage)
   const extractBaseLlm = (): { llm: LlmClient; model: string } => ({
@@ -375,9 +365,8 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
   // transient-error retry. An injected llmFactory (tests) replaces it whole.
   const llm = opts.llmFactory !== undefined ? opts.llmFactory(config) : withRetry(llmForEntry())
   const model = resolveModel(config)
-  // 技能进化（提案制）：提炼模型与记忆提取走同一条解析链（extractModel 命中
-  // 条目走条目端点，Model 页改动同样热生效）。构造交给 RunManager（run 收尾
-  // 钩子 + skill_create 工具清单）与 skill 调度器（检查处理方）。
+  // 技能进化（提案制）：提炼模型与记忆提取走同一条解析链（extractModel 命中条目走条目端点，Model 页改动同样热生效）。
+  // 构造交给 RunManager（run 收尾钩子 + skill_create 工具清单）与 skill 调度器（检查处理方）。
   const skillsEvolution = new SkillEvolutionSystem({
     skillsDir: paths.skillsDir,
     sessions,
@@ -461,28 +450,24 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
   // RunManager's engine deps need the facade (identity probe per run) — the
   // same late-bound getter breaks the cycle.
   const teamHost = createTeamHost({ config, sessions, bus, getRun })
-  // /goal 循环主机（issue #47）：与 team host 同一空闲边缘。armed 是进程
-  // 内开关——daemon 重启后目标快照还在（meta.goal），但循环不自动继续运行，用户
-  // 显式 resume 才重新开始运行（ADR-0002）。判定器模型线走 config.goals.judge
-  // 命中的条目（Model 页热生效链），默认回退会话模型线。
+  // /goal 循环主机（issue #47）：与 team host 同一空闲边缘。
+  // armed 是进程内开关——daemon 重启后目标快照还在（meta.goal），但循环不自动继续运行，用户显式 resume 才重新开始运行（ADR-0002）。
+  // 判定器模型线走 config.goals.judge 命中的条目（Model 页热生效链），默认回退会话模型线。
   const goalHost = new GoalLoopHost({
     config,
     sessions,
     getRun,
     usage,
     model,
-    // 注入 llmFactory（测试）时判定器与运行共用注入客户端（memory.resolveLlm
-    // 同款约定）；生产走共享条目解析链并包 withRetry——judge.ts 的注释承诺
-    // "provider 客户端自带 withRetry"，与 extract 链同一组装约定。瞬时故障
-    // 在此消化，不再直接吃判定器传输连败计数（熔断只数真正打到判定层的失败）。
+    // 注入 llmFactory（测试）时判定器与运行共用注入客户端（memory.resolveLlm 同款约定）；生产走共享条目解析链并包 withRetry——judge.ts 的注释承诺"provider 客户端自带 withRetry"，与 extract 链同一组装约定。
+    // 瞬时故障在此消化，不再直接吃判定器传输连败计数（熔断只数真正打到判定层的失败）。
     // Model 页改动对判定器热生效。
     resolveEntryLlm: (entryKey) => (opts.llmFactory !== undefined ? llm : withRetry(llmForEntry(entryKey))),
     home: paths.home,
     log: (line) => console.error(`kclaw goal: ${line}`),
   })
   hostStops.push(["goal loop", () => goalHost.dispose()])
-  // history_search 数据源（具名工厂 history-search.ts）：检索 + 标题解析 +
-  // 回收站过滤（"已删除/不存在的会话不命中"不变量在那里有独立测试面）。
+  // history_search 数据源（具名工厂 history-search.ts）：检索 + 标题解析 + 回收站过滤（"已删除/不存在的会话不命中"不变量在那里有独立测试面）。
   const historySearch: HistorySearchFn = createHistorySearch({ index: historyIndex, sessions })
   // 启动后后台回填存量会话（per-session 幂等；serving 不等它）。
   void (async () => {
@@ -561,8 +546,7 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
     skillsEvolution,
     resolveExtractLlm,
     historySearch,
-    // 工具面按开关装配：关着时 RunManager 拿不到注册表（哪怕它为了收编
-    // 旧进程而存在），process_* 三件套与 bash 后台分支都不出现。
+    // 工具面按开关装配：关着时 RunManager 拿不到注册表（哪怕它为了收编旧进程而存在），process_* 三件套与 bash 后台分支都不出现。
     processes: backgroundOff ? undefined : processRegistry,
     cronScheduler: crons,
     goalHost,
@@ -689,15 +673,15 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
 
   const tick = startSchedulerTick({ scheduler: crons, run, bus, sessions, intervalMs: opts.schedulerIntervalMs ?? DEFAULT_SCHEDULER_INTERVAL_MS, purgeTtlMs: config.sessions.recycleBinTtlMs, notifier, webBase: `http://${HOST}:${port}`, defaultMode: config.permissions.defaultMode })
   hostStops.push(["scheduler tick", () => tick.stop()])
-  // 记忆调度器：定时 + 跟随补查。workdirs = 全部有会话的
-  // 项目（去重）；daemon 重启后首次 sweep 会补查写入的挂起跟随检查。
+  // 记忆调度器：定时 + 跟随补查。
+  // workdirs = 全部有会话的项目（去重）；daemon 重启后首次 sweep 会补查写入的挂起跟随检查。
   const memoryTick = startMemoryScheduler({
     system: memory, sessions, config,
     workdirs: () => Array.from(new Set(sessions.list().map((m) => m.workdir ?? config.workspace))),
   })
   hostStops.push(["memory scheduler", () => memoryTick.stop()])
-  // 技能调度器：跟随检查处理方（成功才清 + 重试上限）。关闭配置下一个 sweep
-  // 直接返回，检查停留在记录里不动（功能重开后继续调用）。
+  // 技能调度器：跟随检查处理方（成功才清 + 重试上限）。
+  // 关闭配置下一个 sweep 直接返回，检查停留在记录里不动（功能重开后继续调用）。
   const skillTick = startSkillScheduler({
     system: skillsEvolution, sessions, config,
     workdirs: () => Array.from(new Set(sessions.list().map((m) => m.workdir ?? config.workspace))),
@@ -710,8 +694,8 @@ export async function launchDaemon(opts: LaunchDaemonOptions = {}): Promise<Daem
   const spillTick = startSpillRetention({ spillDir: paths.spillDir, retentionDays: config.sessions.spillRetentionDays ?? 0 })
   hostStops.push(["spill retention", () => spillTick.stop()])
 
-  // 后台进程收编：检测上次未送达通知里的进程组，活的重进注册表、死的补发
-  // 通知（run 已初始化，enqueued 安全）。失败只记日志，不阻塞启动。
+  // 后台进程收编：检测上次未送达通知里的进程组，活的重进注册表、死的补发通知（run 已初始化，enqueued 安全）。
+  // 失败只记日志，不阻塞启动。
   void processRegistry?.adopt().catch((err) => console.error("kclaw process registry adopt failed:", err))
 
   // Feishu channel (#45, managed since #46): opt-in via ~/.kclaw/feishu.json

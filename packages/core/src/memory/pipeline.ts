@@ -125,8 +125,7 @@ function parseCognitionActions(raw: string, log: (m: string) => void): Cognition
   return actions.filter((a): a is CognitionAction => {
     if (typeof a !== "object" || a === null) return false
     const x = a as Record<string, unknown>
-    // target 限三值 + wiki/rule 必带 name：#applyCognitionAction 会拿 target 拼目录
-    // 路径，放行任意字符串会写出索引读不到的垃圾文件（2026-09-01 回归）。
+    // target 限三值 + wiki/rule 必带 name：#applyCognitionAction 会拿 target 拼目录路径，放行任意字符串会写出索引读不到的垃圾文件（2026-09-01 回归）。
     const targetOk = x.target === "persona" || x.target === "wiki" || x.target === "rule"
     const nameOk = x.target === "persona" || (typeof x.name === "string" && x.name !== "")
     const ok = targetOk && nameOk && typeof x.content === "string" && x.content !== ""
@@ -181,8 +180,7 @@ export class MemoryPipeline {
   }
 
   /**
-   * 项目检索索引（唯一所有者）：全库的 VectorIndex 连接只在这里
-   * 打开与缓存——system 的检索路径经此借用，不再自建连接。daemon 生命周期内复用。
+   * 项目检索索引（唯一所有者）：全库的 VectorIndex 连接只在这里打开与缓存——system 的检索路径经此借用，不再自建连接。daemon 生命周期内复用。
    */
   indexFor(projectId: string): VectorIndex {
     let idx = this.#indexes.get(projectId)
@@ -211,11 +209,9 @@ export class MemoryPipeline {
   /** 返回本次实际执行提取的批次数（0 = 无增量，调用方可据此区分"触发即空转"）。 */
   async #runLocked(projectId: string, trigger: PipelineTrigger, sessionId?: string): Promise<number> {
     const ledger = new WriteLedger(join(this.#layout.projectDir(projectId), "state.json"))
-    // 选范围（会话维度）：提取只看触发会话自己的增量窗口——标记每会话
-    // 各一份，互不比较（旧项目级标记按会话创建序划界，晚创建会话推进过标记后，
-    // 老会话的新消息会被永久跳过：2026-09-02 改名事故）。interval 定时保底无显式
-    // 归属，对全部会话逐个补增量，单会话失败不阻塞其他会话。首次触发时标记为空 → 该
-    // 会话全量，属首次提取；提取失败标记不推进，下次触发补上。
+    // 选范围（会话维度）：提取只看触发会话自己的增量窗口——标记每会话各一份，互不比较（旧项目级标记按会话创建序划界，晚创建会话推进过标记后，老会话的新消息会被永久跳过：2026-09-02 改名事故）。
+    // interval 定时保底无显式归属，对全部会话逐个补增量，单会话失败不阻塞其他会话。
+    // 首次触发时标记为空 → 该会话全量，属首次提取；提取失败标记不推进，下次触发补上。
     const rows = this.#sessionRows(projectId)
     const targets = trigger === "interval" ? rows : rows.filter((r) => r.id === sessionId)
     const touched = new Set<string>()
@@ -244,8 +240,7 @@ export class MemoryPipeline {
     if (touched.size > 0) {
       this.#reindexProject(projectId)
       this.#rebuildMemoryMd(projectId)
-      // 写路径即时向量补算：embed 可用时本次写入的线立即有向量，
-      // 不必等下次重启 reconcile —— 否则运行期新经历的双路融合会结构性退化为纯关键词。
+      // 写路径即时向量补算：embed 可用时本次写入的线立即有向量，不必等下次重启 reconcile —— 否则运行期新经历的双路融合会结构性退化为纯关键词。
       if (this.#deps.embed !== undefined) {
         await this.#backfillVectors(this.indexFor(projectId), this.#projectEntries(projectId))
       }
@@ -257,9 +252,7 @@ export class MemoryPipeline {
 
   #sessionRows(projectId: string): Array<{ id: string; createdAt: string; messages: Message[] }> {
     const workdir = this.#layout.workdirOf(projectId) ?? ""
-    // 子会话（subagent 派生）整体排除在提取范围外：它们是工具的过程文本，
-    // 沉淀责任在主线（结题答复回到父会话后由主线决定存否）——interval 的
-    // 全量逐会话补增量也因此永远扫不到它们（issue #16 记忆隔离）。
+    // 子会话（subagent 派生）整体排除在提取范围外：它们是工具的过程文本，沉淀责任在主线（结题答复回到父会话后由主线决定存否）——interval 的全量逐会话补增量也因此永远扫不到它们（issue #16 记忆隔离）。
     return this.#sessions.list()
       .filter((m) => (m.workdir ?? "") === workdir && m.parentSessionId === undefined)
       .map((m) => ({ id: m.id, createdAt: m.createdAt, messages: this.#sessions.readMessages(m.id) }))
@@ -317,9 +310,7 @@ export class MemoryPipeline {
     const path = join(dir, `${action.file}.md`)
     const date = todayOf(this.#now())
     if (action.op === "new-thread") {
-      // 身份唯一性（读取线 404 回归 2026-09-02）：topic 必须等于 file——MEMORY.md
-      // 行与检索键都取文件内部 topic，而读/改/删路由按文件名（=topic）定位；
-      // 模型交回的 thread 字段与 file 不一致时曾把两者写劈，清单点开即 404。
+      // 身份唯一性（读取线 404 回归 2026-09-02）：topic 必须等于 file——MEMORY.md 行与检索键都取文件内部 topic，而读/改/删路由按文件名（=topic）定位；模型交回的 thread 字段与 file 不一致时曾把两者写劈，清单点开即 404。
       // thread 字段仅作兼容保留，不再参与身份。
       const tf = writeThreadFile(path, (tf) => tf, () => ({
         topic: action.file, title: capHeading(action.title ?? "") || action.file,
@@ -366,10 +357,7 @@ export class MemoryPipeline {
   }
 
   /**
-   * upsert 时保留已补算的向量：正文没变 → 向量原样保留（检索/对账的
-   * 重索引不再抹掉向量，双路融合不退化）；正文变了或新条目 → 弃掉旧向量，留待
-   * reconcile 的 backfill 按新正文重 embed。注意 upsert 无 vector 参数会无条件
-   * 清空该 key 的向量行，所以这里必须在有向量可留时才传回。
+   * upsert 时保留已补算的向量：正文没变 → 向量原样保留（检索/对账的重索引不再抹掉向量，双路融合不退化）；正文变了或新条目 → 弃掉旧向量，留待 reconcile 的 backfill 按新正文重 embed。注意 upsert 无 vector 参数会无条件清空该 key 的向量行，所以这里必须在有向量可留时才传回。
    */
   #upsertPreserve(idx: VectorIndex, entry: IndexEntry): void {
     const before = idx.metaOf(entry.key)
@@ -437,15 +425,11 @@ export class MemoryPipeline {
   }
 
   /**
-   * 夜间闲时沉淀（每日保底，scheduler 按 memory.consolidateHour 调度）：对本项目
-   * 自上次夜间沉淀以来有新情节的线逐条沉淀——判据 `updated >= #nightlyBaseline`
-   * （UTC 日期，与线文件 updated 同源），**含 active 线**：活跃线的认知不再等
-   * 14 天转 inactive，每晚沉淀一次（转 inactive 时的顺带沉淀仍保留，二者幂等）。不提取、不动
-   * 提取进度标记。返回本次沉淀的线数。
+   * 夜间闲时沉淀（每日保底，scheduler 按 memory.consolidateHour 调度）：对本项目自上次夜间沉淀以来有新情节的线逐条沉淀——判据 `updated >= #nightlyBaseline`（UTC 日期，与线文件 updated 同源），**含 active 线**：活跃线的认知不再等 14 天转 inactive，每晚沉淀一次（转 inactive 时的顺带沉淀仍保留，二者幂等）。
+   * 不提取、不动提取进度标记。返回本次沉淀的线数。
    *
    * 首次执行（无 baseline）只沉淀当天更新的线——历史线已由顺带沉淀覆盖，不补做。
-   * 判据含等号：上次执行之后同日（UTC）新增的情节不能漏，宁可用一次幂等的重复
-   * 沉淀去换。
+   * 判据含等号：上次执行之后同日（UTC）新增的情节不能漏，宁可用一次幂等的重复沉淀去换。
    */
   async runNightly(workdir: string, sessionId?: string): Promise<number> {
     const { id } = this.#layout.ensureProject(workdir)
@@ -466,10 +450,9 @@ export class MemoryPipeline {
   }
 
   /**
-   * 日报生成（调度与手动重新生成共用）：素材 = 窗内该项目全部会话的消息
-   * （readMessages 口径，子会话排除），走项目级锁与记忆写入互斥。窗内无消息
-   * 返回 empty（调用方据此推进窗起点但不产文件）；LLM 调用失败抛出，窗起点
-   * 的推进由调用方在成功后才做。手动重新生成传入文件里记录的原窗即可重跑覆盖。
+   * 日报生成（调度与手动重新生成共用）：素材 = 窗内该项目全部会话的消息（readMessages 口径，子会话排除），走项目级锁与记忆写入互斥。
+   * 窗内无消息返回 empty（调用方据此推进窗起点但不产文件）；LLM 调用失败抛出，窗起点的推进由调用方在成功后才做。
+   * 手动重新生成传入文件里记录的原窗即可重跑覆盖。
    */
   async runDaily(workdir: string, window: DailyWindow, sessionId?: string): Promise<DailyRunResult> {
     const { id } = this.#layout.ensureProject(workdir)
@@ -479,11 +462,9 @@ export class MemoryPipeline {
   async #runDailyLocked(projectId: string, workdir: string, window: DailyWindow, sessionId?: string): Promise<DailyRunResult> {
     const startTime = Date.parse(window.start)
     const endTime = Date.parse(window.end)
-    // 与提取同一条读取口径（readMessages：截断的轮次不进素材）、同一个子会话
-    // 排除规则（subagent 过程文本归主线）。素材只取对话本身：L1 记忆注入的
-    // note（kind "memory"）是对过往情节的复述，留在素材里会把旧经历包装成
-    // 当天的事（真机验证 2026-11-19 发现）；其余 note 保留——cron/subagent
-    // 等来源说明本身就是窗内发生的事。过滤后无块的消息（纯记忆载具）整条丢弃。
+    // 与提取同一条读取口径（readMessages：截断的轮次不进素材）、同一个子会话排除规则（subagent 过程文本归主线）。
+    // 素材只取对话本身：L1 记忆注入的 note（kind "memory"）是对过往情节的复述，留在素材里会把旧经历包装成当天的事（真机验证 2026-11-19 发现）；其余 note 保留——cron/subagent 等来源说明本身就是窗内发生的事。
+    // 过滤后无块的消息（纯记忆载具）整条丢弃。
     const parts: string[] = []
     for (const m of this.#sessions.list()) {
       if ((m.workdir ?? "") !== workdir || m.parentSessionId !== undefined) continue
@@ -554,8 +535,8 @@ export class MemoryPipeline {
     this.#indexes.clear()
   }
 
-  /** 沉淀实现；写 global 文件加全局 L2 锁。trigger 放宽为审计枚举
-   *  （"nightly"/"manual" 不是提取触发，仅用于 memory 事件归属）。 */
+  /** 沉淀实现；写 global 文件加全局 L2 锁。
+   *  trigger 放宽为审计枚举（"nightly"/"manual" 不是提取触发，仅用于 memory 事件归属）。 */
   async #consolidateLocked(projectId: string, tf: ThreadFile, trigger: MemoryAudit["trigger"], sessionId?: string): Promise<void> {
     if (!this.#consolidateEnabled) return
     await withL2Lock(async () => {

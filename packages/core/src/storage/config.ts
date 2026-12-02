@@ -20,9 +20,8 @@ export interface ProviderEntry {
   apiKey: string
   model: string
   /**
-   * scripted 格式的脚本文件路径（`format: "scripted"` 时必填）：绝对路径
-   * 原样，相对路径按 kclaw home 解析。默认导出一个函数，每次模型调用
-   * 收到完整请求、返回该次调用的流事件数组——评测自检的确定性通道。
+   * scripted 格式的脚本文件路径（`format: "scripted"` 时必填）：绝对路径原样，相对路径按 kclaw home 解析。
+   * 默认导出一个函数，每次模型调用收到完整请求、返回该次调用的流事件数组——评测自检的确定性通道。
    * 文件不存在或默认导出不是函数，daemon 启动时拒绝启动（快速失败）。
    */
   script?: string
@@ -31,11 +30,9 @@ export interface ProviderEntry {
   /** 单次回复的输出上限（token）。配置后随请求下发 max_tokens；不写则沿用供应商默认。 */
   maxOutput?: number
   /**
-   * Prompt-cache markers（"auto" | "off"，默认 auto）。auto：请求带
-   * promptCache 时适配器加缓存标记（Anthropic cache_control 断点 /
-   * OpenAI prompt_cache_key）；off：即使请求带该字段也不加（可疑端点的
-   * 显式退路，如对陌生字段回 400 的网关）。端点运行时回 400 还有适配器
-   * 内的剥除重试与裁决记忆保底，本配置是不等 400 的主动关闭。
+   * Prompt-cache markers（"auto" | "off"，默认 auto）。
+   * auto：请求带 promptCache 时适配器加缓存标记（Anthropic cache_control 断点 / OpenAI prompt_cache_key）；off：即使请求带该字段也不加（可疑端点的显式退路，如对陌生字段回 400 的网关）。
+   * 端点运行时回 400 还有适配器内的剥除重试与裁决记忆保底，本配置是不等 400 的主动关闭。
    */
   promptCache?: "auto" | "off"
 }
@@ -51,19 +48,14 @@ export interface SandboxConfig {
   /** Extra realpath write roots (e.g. the npm cache dir). */
   writeRoots: string[]
   /**
-   * 沙箱内网络开关（`"allow" | "deny"`，默认 `"allow"`）。deny 时
-   * bash 子进程不可建出站/入站连接（Seatbelt `deny network-outbound/inbound`、
-   * bwrap `--unshare-net`）；web_search/web_fetch 在 daemon 进程内执行、不走
-   * bash 子进程，不受此开关影响。
+   * 沙箱内网络开关（`"allow" | "deny"`，默认 `"allow"`）。
+   * deny 时 bash 子进程不可建出站/入站连接（Seatbelt `deny network-outbound/inbound`、bwrap `--unshare-net`）；web_search/web_fetch 在 daemon 进程内执行、不走 bash 子进程，不受此开关影响。
    */
   network?: "allow" | "deny"
   /**
-   * 读遮蔽路径列表：bash 子进程读不到这些目录（Seatbelt 在宽读放行前插
-   * deny、bwrap 对应路径挂空 tmpfs）。评测专用——评测 daemon 的 config 写入
-   * 题库根与评测 home，让被测模型读不到判据、参考解与访问凭证；日常
-   * config 不设置。实测约束：Seatbelt 的 deny 优先于 allow，遮蔽目录不得
-   * 包含 workspace，否则 workspace 在沙箱内一并不可读（见 sandbox/provider.ts
-   * 的 maskRead 注释）。
+   * 读遮蔽路径列表：bash 子进程读不到这些目录（Seatbelt 在宽读放行前插 deny、bwrap 对应路径挂空 tmpfs）。
+   * 评测专用——评测 daemon 的 config 写入题库根与评测 home，让被测模型读不到判据、参考解与访问凭证；日常 config 不设置。
+   * 实测约束：Seatbelt 的 deny 优先于 allow，遮蔽目录不得包含 workspace，否则 workspace 在沙箱内一并不可读（见 sandbox/provider.ts 的 maskRead 注释）。
    */
   maskReadPaths?: string[]
 }
@@ -88,10 +80,8 @@ export interface KclawConfig {
     /** 新会话的初始权限模式（创建时固化为 meta.mode）。默认 "default"。 */
     defaultMode?: PermissionMode
     /**
-     * 敏感文件名模式（basename glob，如 ".env*"、"*.pem"）：fs 类工具命中
-     * 这些文件时不吃 safe/acceptEdits 免审，一律走确认；显式 allow/learned
-     * 规则与 run 内 once 批准仍可放行。设置即整体替换内置清单（内置清单见
-     * permissions/sensitive-files.ts 的 DEFAULT_SENSITIVE_FILES）。
+     * 敏感文件名模式（basename glob，如 ".env*"、"*.pem"）：fs 类工具命中这些文件时不吃 safe/acceptEdits 免审，一律走确认；显式 allow/learned 规则与 run 内 once 批准仍可放行。
+     * 设置即整体替换内置清单（内置清单见 permissions/sensitive-files.ts 的 DEFAULT_SENSITIVE_FILES）。
      */
     sensitiveFiles?: string[]
   }
@@ -104,9 +94,9 @@ export interface KclawConfig {
     /** 沉淀开关。 */
     consolidate: boolean
     /**
-     * 夜间闲时沉淀的本地小时（0-23；负值 = 关闭）。调度器在本地时间过了该点后
-     * 对每个项目做一次夜间沉淀（daemon 凌晨未开则开机后补做一次）；仍受 consolidate
-     * 总开关管。默认 3（凌晨 3 点）。
+     * 夜间闲时沉淀的本地小时（0-23；负值 = 关闭）。
+     * 调度器在本地时间过了该点后对每个项目做一次夜间沉淀（daemon 凌晨未开则开机后补做一次）；仍受 consolidate 总开关管。
+     * 默认 3（凌晨 3 点）。
      */
     consolidateHour: number
     /** embedding 判定链：model 为空 = 向量路整体不启用。 */
@@ -134,13 +124,9 @@ export interface KclawConfig {
     maxOutputBytes: number
     /**
      * 后台进程面（bash 的 run_in_background 与 process_* 三件套）的总开关。
-     * false 时 daemon 不把进程注册表交给 run 组装：process_* 三件套按注册表
-     * 存在与否装配、直接不进工具清单；bash 工具仍在，但后台分支由执行器守卫
-     * 拒绝（tools/bash.ts 的注册表检查先于任何进程创建）。开关之前开着时留下
-     * 的后台进程与未投递的完成通知不受影响——daemon 仍会为它们建注册表，只
-     * 做收编与投递，工具面照样不装配。评测 run 用它把后台进程从源头去掉
-     * （spec §5 step 3：超时取消与停 daemon 时不存在逃过清理的遗留进程；
-     * 评测目录每场新建、没有这类记录）。默认 true。
+     * false 时 daemon 不把进程注册表交给 run 组装：process_* 三件套按注册表存在与否装配、直接不进工具清单；bash 工具仍在，但后台分支由执行器守卫拒绝（tools/bash.ts 的注册表检查先于任何进程创建）。
+     * 开关之前开着时留下的后台进程与未投递的完成通知不受影响——daemon 仍会为它们建注册表，只做收编与投递，工具面照样不装配。
+     * 评测 run 用它把后台进程从源头去掉（spec §5 step 3：超时取消与停 daemon 时不存在逃过清理的遗留进程；评测目录每场新建、没有这类记录）。默认 true。
      */
     runInBackground?: boolean
   }
@@ -174,10 +160,8 @@ export interface KclawConfig {
     compactAheadRatio?: number
     compactPackRatio?: number
     /**
-     * 压缩实现档（"waterline" 五条阈值线 / "single" 单阈值同步压缩 /
-     * "off" 不压缩）。默认 "waterline"。评测消融的切换键；策略值与
-     * single 两占比由 loadConfig 硬校验、启动即失败（loadConfig 从不
-     * 抛错的纪律在此键上有意破例：评测 config 是程序生成的）。
+     * 压缩实现档（"waterline" 五条阈值线 / "single" 单阈值同步压缩 / "off" 不压缩）。
+     * 默认 "waterline"。评测消融的切换键；策略值与 single 两占比由 loadConfig 硬校验、启动即失败（loadConfig 从不抛错的纪律在此键上有意破例：评测 config 是程序生成的）。
      */
     compactStrategy?: "waterline" | "single" | "off"
     /** single 档触发线（预算占比，默认 0.8）。仅 compactStrategy 为 "single" 时生效。 */
@@ -259,9 +243,8 @@ export interface KclawConfig {
       idleMinutes?: number
     }
     /**
-     * 技能 curator（学习循环的生命周期半场）：按使用遥测对"AI 自建"的全局
-     * 技能做 stale 标记与归档。归档 = 整目录移入 <skillsDir>/.archive/
-     * （移动不是删除，可随时移回）；用户手写技能、pin 技能与复用链接豁免。
+     * 技能 curator（学习循环的生命周期半场）：按使用遥测对"AI 自建"的全局技能做 stale 标记与归档。
+     * 归档 = 整目录移入 <skillsDir>/.archive/（移动不是删除，可随时移回）；用户手写技能、pin 技能与复用链接豁免。
      */
     curator?: {
       /** Master switch. Default true. */
@@ -275,8 +258,7 @@ export interface KclawConfig {
     }
   }
   /**
-   * 日报（Daily）：每 N 天的本地 H 点把每个项目自上次日报以来的全部会话
-   * 消息摘要成卡片集，落项目记忆目录 daily/ 下按日期命名的 JSON。
+   * 日报（Daily）：每 N 天的本地 H 点把每个项目自上次日报以来的全部会话消息摘要成卡片集，落项目记忆目录 daily/ 下按日期命名的 JSON。
    * hour 负值 = 整个日报调度关闭（与 memory.consolidateHour 同语义）。
    */
   daily: {
@@ -398,10 +380,8 @@ function readCredentials(paths: KclawPaths): CredentialsFile {
 }
 
 /**
- * 凭据字段位置声明——"哪些字段是凭据"的单一出处，读（credentials.json
- * 覆盖 config.json）与写（config.json 搬出并留空串占位）两侧共用。新增
- * 凭据字段 = 在这里加一个位置，两侧自动一致；漏一处曾经意味着密钥静默
- * 留在（或回到）config.json。
+ * 凭据字段位置声明——"哪些字段是凭据"的单一出处，读（credentials.json 覆盖 config.json）与写（config.json 搬出并留空串占位）两侧共用。
+ * 新增凭据字段 = 在这里加一个位置，两侧自动一致；漏一处曾经意味着密钥静默留在（或回到）config.json。
  */
 interface CredentialLocation {
   /** 从凭据文档读覆盖值（undefined = 未设）。 */
@@ -443,8 +423,8 @@ function providerEntryLocation(name: string): CredentialLocation {
 }
 
 function applyCredentials(config: KclawConfig, creds: CredentialsFile): KclawConfig {
-  // 凭据文件优先：同一条目两边都有值时 credentials.json 赢——config.json
-  // 里的内联 apiKey 只是首次保存前的迁移回退。指向不存在条目的引用忽略。
+  // 凭据文件优先：同一条目两边都有值时 credentials.json 赢——config.json 里的内联 apiKey 只是首次保存前的迁移回退。
+  // 指向不存在条目的引用忽略。
   const locations = [WEB_TAVILY_KEY, ...Object.keys(creds.providers ?? {}).map(providerEntryLocation)]
   for (const loc of locations) {
     const v = loc.readCreds(creds)
@@ -474,9 +454,8 @@ function parseConfig(raw: string, path: string): KclawConfig {
   }
   const merged = deepMerge(structuredClone(defaultConfig), file)
   // permissions.defaultMode 会进事件流（session.created 的 mode 字段），必须严格校验；
-  // 非法值（含 YAML 里 `permissions:` 空节解析为 null 的整节非对象）回退 "default" 并
-  // 警告。整节非对象时按默认节整体回退（没有可保留的合法内容）；字段非法时只重置该字段，
-  // 不碰用户已有的 allow/deny 等。
+  // 非法值（含 YAML 里 `permissions:` 空节解析为 null 的整节非对象）回退 "default" 并警告。
+  // 整节非对象时按默认节整体回退（没有可保留的合法内容）；字段非法时只重置该字段，不碰用户已有的 allow/deny 等。
   const perms = merged.permissions
   if (!isPlainObject(perms)) {
     console.warn("kclaw config: permissions section is not a mapping; falling back to defaults")
@@ -489,8 +468,7 @@ function parseConfig(raw: string, path: string): KclawConfig {
   // (target < ahead < at < panic) fall back to the module defaults with one
   // warning; the pack line is validated independently (decoupled by design).
   validateWaterlineConfig(merged.sessions)
-  // 压缩实现档是评测变体的程序生成键：硬校验、启动即失败（从不抛错纪律的
-  // 有意破例——静默回退会让消融在错误配置下静默运行，见 waterlines 模块说明）。
+  // 压缩实现档是评测变体的程序生成键：硬校验、启动即失败（从不抛错纪律的有意破例——静默回退会让消融在错误配置下静默运行，见 waterlines 模块说明）。
   validateCompactStrategyConfig(merged.sessions)
   validateProviderEntries(merged)
   validateTeamConfig(merged)
@@ -714,12 +692,10 @@ function validateTeamConfig(merged: KclawConfig): void {
 export function saveConfig(paths: KclawPaths, config: KclawConfig): void {
   const persisted: KclawConfig = structuredClone(config)
   const credentials: CredentialsFile = {}
-  // 字段位置与 applyCredentials 同源（CredentialLocation）：新增凭据字段两侧
-  // 自动一致。
+  // 字段位置与 applyCredentials 同源（CredentialLocation）：新增凭据字段两侧自动一致。
   const locations = [WEB_TAVILY_KEY, ...Object.keys(persisted.providers.entries).map(providerEntryLocation)]
   for (const loc of locations) loc.collect(persisted, credentials)
-  // 始终重写凭据文件（含空对象）：provider 删除后其 key 必须同时离开磁盘，
-  // 不能留上一份陈旧文件继续生效。
+  // 始终重写凭据文件（含空对象）：provider 删除后其 key 必须同时离开磁盘，不能留上一份陈旧文件继续生效。
   writeFileAtomic(paths.credentialsJson, JSON.stringify(credentials, null, 2) + "\n", 0o600)
   writeFileAtomic(paths.configJson, JSON.stringify(persisted, null, 2) + "\n", 0o600)
 }
