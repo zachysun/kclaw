@@ -61,7 +61,7 @@ export function bearerMatches(header: string | undefined, token: string): boolea
 
 ## 启动流程
 
-入口链：`packages/server/bin/kclaw-server.mjs`（package.json 的 `bin` 入口）→ `import { launchDaemon } from "../dist/index.js"` → `launchDaemon({ home, port })`。home 解析：`--home <dir>`（或 `--home=<dir>`）优先，否则 `resolvePaths` 内部使用 `KCLAW_HOME` env ?? `~/.kclaw`。端口解析：`--port <n>`（或 `--port=<n>`）优先，0 是合法值（强制临时端口，优先于配置）；旗标缺失时由 `launchDaemon` 读配置 `server.port`，配置也没有时才用临时端口。`--port` 非整数或越界（0-65535 之外）时报一行错误并以退出码 1 退出；launch 失败（配置不可解析、固定端口被占用等）同样是一行 stderr 加退出 1，不输出完整 call stack。bin 脚本就绪后向 stdout 输出一行 `{"port":<port>}`，CLI 与测试以这一行输出作为就绪信号。
+入口链：`packages/server/bin/kclaw-server.mjs`（package.json 的 `bin` 入口）→ `import { launchDaemon } from "../dist/index.js"` → `launchDaemon({ home, port })`。home 解析：`--home <dir>`（或 `--home=<dir>`）优先，否则 `resolvePaths` 内部使用 `KCLAW_HOME` env ?? `~/.kclaw`。端口解析：`--port <n>`（或 `--port=<n>`）优先，0 是合法值（强制临时端口，优先于配置）；旗标缺失时由 `launchDaemon` 读配置 `server.port`，配置也没有时才用临时端口。`--port` 非整数或越界（0-65535 之外）时报一行错误并以退出码 1 退出；launch 失败（配置不可解析、固定端口被占用等）同样是一行 stderr 加退出 1，不输出完整 call stack。环境变量 `KCLAW_DAEMON_DIE_WITH_PID` 可将 daemon 绑定到指定进程号（pid）：非正整数时报一行错误并以退出码 1 退出；若该进程在启动前已不存在（`process.kill(pid, 0)` 返回 ESRCH），脚本跳过服务启动直接以退出码 0 退出。bin 脚本就绪后向 stdout 输出一行 `{"port":<port>}`，CLI 与测试以这一行输出作为就绪信号。
 
 bin 在进程级注册了两个业务代码接不住的异常出口，策略不同：`unhandledRejection`（异步迟到的失败，进程状态仍然干净）只记一行 stderr 带 call stack、daemon 继续运行；`uncaughtException`（同步异常逃出了所有 try/catch，进程状态已不可信）记 stderr 后**退出 1**：事件流的追加式写入与 daemon.json 的 pid 认领机制让重启无损，非零退出也让 CLI 立即知道 daemon 已退出，不必一直等待一个失去响应的进程。
 
@@ -289,7 +289,7 @@ app.addHook("preHandler", async (request, reply) => {
 
 ## 停止流程
 
-bin 脚本注册信号处理：SIGTERM/SIGINT → `shutdown()`（`stopping` 标志防重入）→ `daemon.stop()` → 正常停止，exit 0；`stop()` 抛出错误（某步超时）则记录 stderr，exit 1。
+bin 脚本注册信号处理：SIGTERM/SIGINT → `shutdown()`（`stopping` 标志防重入）→ `daemon.stop()` → 正常停止，exit 0；`stop()` 抛出错误（某步超时）则记录 stderr，exit 1。设置 `KCLAW_DAEMON_DIE_WITH_PID` 后，bin 脚本在输出就绪行之前立即检查一次目标进程，并以不阻止进程退出的定时器（`unref`）每隔 1 秒通过 `process.kill(pid, 0)` 检查目标进程是否存在；收到 ESRCH 即进入同一套 `shutdown()` 路径。`packages/server/vitest.config.ts` 与 `packages/cli/vitest.config.ts` 将该变量设为 vitest 主进程的进程号，测试中途异常终止时，测试启动的 daemon 会随之自行停止。
 
 `stop()` 的拆除序：常驻宿主按注册序逐项限时执行，其余步骤与启动相反，每步有界：
 

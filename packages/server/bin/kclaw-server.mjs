@@ -14,6 +14,9 @@
  * SIGTERM/SIGINT run daemon.stop(): exit 0 on a clean stop, or (bounded
  * stop) log to stderr and exit 1 when a stop step misses its deadline —
  * daemon.json is kept behind by the daemon, since the process is still alive.
+ *
+ * KCLAW_DAEMON_DIE_WITH_PID binds the daemon to a process: once that process is gone, the daemon runs the same shutdown path as SIGTERM.
+ * Test runs set it to the test process pid, so every daemon a run starts follows that run however it ends.
  */
 import { launchDaemon } from "../dist/index.js"
 
@@ -46,7 +49,60 @@ function portFromArgv(argv) {
   return port
 }
 
+/**
+ * KCLAW_DAEMON_DIE_WITH_PID from the environment; undefined when absent.
+ * Anything other than a positive integer exits 1 with one line on stderr.
+ */
+function ownerPidFromEnv(env) {
+  const raw = env.KCLAW_DAEMON_DIE_WITH_PID
+  if (raw === undefined || raw === "") return undefined
+  const pid = Number(raw)
+  if (!Number.isInteger(pid) || pid <= 0) {
+    process.stderr.write(`kclaw-server: invalid KCLAW_DAEMON_DIE_WITH_PID "${raw}" (expected a positive integer pid)\n`)
+    process.exit(1)
+  }
+  return pid
+}
+
+/** How often a bound daemon checks that its owner process still exists. */
+const OWNER_WATCH_INTERVAL_MS = 1000
+
+/**
+ * True while `pid` exists in the OS process table.
+ * `kill(pid, 0)` never delivers a signal; ESRCH is the one answer that means the process no longer exists, and any other error (EPERM on a process of another user) means it is still there.
+ */
+function isProcessAlive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return err?.code !== "ESRCH"
+  }
+}
+
+/**
+ * Run the same shutdown path as SIGTERM once the bound process is gone.
+ * Checks once immediately in case the owner exited while `launchDaemon` was running, then polls on an unref'd interval so the watch by itself never keeps the process alive.
+ */
+function watchOwner(pid) {
+  if (!isProcessAlive(pid)) {
+    void shutdown()
+    return
+  }
+  const timer = setInterval(() => {
+    if (isProcessAlive(pid)) return
+    clearInterval(timer)
+    void shutdown()
+  }, OWNER_WATCH_INTERVAL_MS)
+  timer.unref()
+}
+
 let daemon
+const ownerPid = ownerPidFromEnv(process.env)
+// Skip booting the server altogether when the bound owner is already gone before launch.
+if (ownerPid !== undefined && !isProcessAlive(ownerPid)) {
+  process.exit(0)
+}
 try {
   daemon = await launchDaemon({ home: homeFromArgv(process.argv), port: portFromArgv(process.argv) })
 } catch (err) {
@@ -91,5 +147,7 @@ process.on("uncaughtException", (err) => {
 // (hard-kill, no clean stop, no daemon.json cleanup).
 process.on("SIGTERM", () => void shutdown())
 process.on("SIGINT", () => void shutdown())
+// The owner watch is armed before the ready line for the same reason as the signal handlers.
+if (ownerPid !== undefined) watchOwner(ownerPid)
 
 process.stdout.write(`${JSON.stringify({ port: daemon.port })}\n`)
