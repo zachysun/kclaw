@@ -5,6 +5,66 @@ All notable changes to kclaw are documented in this file. The format is based on
 [semantic versioning](https://semver.org/) — note that the 0.x series makes no
 compatibility promises.
 
+## [0.10.0] - 2026-12-07
+
+### Added
+
+- **Two reference tasks vendored verbatim from Terminal-Bench** — the eval
+  library now holds real open-source benchmark problems as-is (Apache-2.0,
+  provenance and license recorded in each `task.toml [metadata]`):
+  `bank-trans-filter` ships the original 500-row transaction data, the
+  original English instruction and the original test suite (the kclaw
+  grader wrapper imports the vendored `test_outputs.py` with bytecode
+  writing disabled so grading never dirties the repo), and `assign-seats`
+  ships the original six preference files (pickle, base64, plain text),
+  instruction and expected pair set, brute-forcing the circular-table
+  constraint. Only the mount point is translated (`/app` → the kclaw
+  workspace); solutions run the original logic and grade on real
+  artifacts.
+- **Task library rebuilt to the researched authoring standards** — the two
+  in-house tasks follow the external task-authoring standards researched
+  from Terminal-Bench, harbor, tau2-bench and Anthropic: the self-check
+  task's fixture now has fully determined statistics (200 requests,
+  7 unique IPs, 12 404s, top-3 paths 30/20/15 with no ties), the
+  instruction pins the report down to the exact seven lines, and the
+  grader hard-codes the expected report and fixture md5 with a negative
+  check rejecting any file beyond the allowed two; the compaction ablation
+  task drives a five-chunk verification in a single turn with escalating
+  declared usage so both compaction variants cross their trigger lines on
+  the record. `task.toml` gains `difficulty` (easy/medium/hard) and
+  `expert`/`junior_time_estimate_min` (Terminal-Bench field names,
+  validated when present), and `base_sessions` pins the shared context
+  budget so ablation thresholds stay reachable.
+- **Daemon log file** — a spawned daemon now redirects its stdout/stderr
+  to `<home>/logs/daemon.log` instead of discarding them, so a daemon-side
+  failure (compaction summarizer, hook errors, boot problems) is readable
+  instead of indistinguishable from "nothing happened". The daily daemon
+  benefits the same way.
+- **Abnormal eval trials carry daemon log tails** — the eval runner
+  records the daemon-log offset at each trial start and attaches the
+  4 KB tail slice to trials that end in error or timeout; the markdown
+  report prints it in the abnormal-task section next to the grader tail.
+
+### Changed
+
+- Source comments across all packages were reflowed to one complete
+  sentence per line (176 files, no behaviour change).
+
+### Fixed
+
+- Compaction no longer fails silently under the scripted provider: the
+  scripted summarizer recognized only one prompt shape, so every
+  background compaction request (the standalone summarizer, the
+  prefix-reuse shape riding the last user message, the merge prompt)
+  died at the provider with an invisible error; all request shapes are
+  now recognized.
+- Test-spawned daemons no longer outlive the test process: a daemon
+  started by the test suites binds to the vitest main process via
+  `KCLAW_DAEMON_DIE_WITH_PID` and shuts itself down once the parent is
+  gone (checked at startup and every second), so crashed or killed test
+  runs leave no orphan daemons behind.
+
+
 ## [0.9.0] - 2026-11-30
 
 ### Added
